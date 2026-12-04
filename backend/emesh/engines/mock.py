@@ -20,7 +20,8 @@ class MockEngine:
     def __init__(self):
         self.cancelled = False
 
-    def generate(self, image: str, out_dir: str, settings: dict, progress: ProgressFn) -> dict:
+    def generate(self, image: str, out_dir: str, settings: dict, progress: ProgressFn,
+                 views: list[str] | None = None) -> dict:
         import numpy as np
         import trimesh
         from PIL import Image
@@ -40,6 +41,10 @@ class MockEngine:
         pic = Image.open(image).convert("RGBA")
         pic.thumbnail((512, 512))
         pic.save(Path(out_dir) / "prepared.png")
+        for i, extra in enumerate(views or [], start=2):  # like the real engine: one prepared picture per view
+            more = Image.open(extra).convert("RGBA")
+            more.thumbnail((512, 512))
+            more.save(Path(out_dir) / f"prepared-{i}.png")
         mesh = trimesh.creation.box(extents=(0.8, 0.8, 0.8))
         mesh = mesh.subdivide().subdivide()
         # spherical-ish projection for UVs
@@ -52,7 +57,7 @@ class MockEngine:
         glb = Path(out_dir) / "model.glb"
         mesh.export(glb)
         progress(1.0, "Done")
-        return {"event": "done", "glb": str(glb), "seconds": round(time.time() - t0, 2)}
+        return {"event": "done", "glb": str(glb), "seconds": round(time.time() - t0, 2), "views": 1 + len(views or [])}
 
     def cancel(self) -> None:
         self.cancelled = True

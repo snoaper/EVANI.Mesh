@@ -2,8 +2,10 @@
 
 It reads one JSON command per line on stdin and answers with JSON lines on stdout, each starting with
 "@@" so ordinary prints of the model code can't be mistaken for answers:
-  {"cmd": "generate", "image": "...png", "out_dir": "...", "seed": 1, "quality": "standard",
-   "texture_size": 2048, "decimation": 200000}
+  {"cmd": "generate", "image": "...png", "views": ["...png", ...], "out_dir": "...", "seed": 1,
+   "quality": "standard", "texture_size": 2048, "decimation": 200000}
+  ("views": optional extra pictures of the same object, other angles; up to 3, see trellis2_multi.py.
+   "decimation": optional; each quality has its own default face count.)
   -> @@{"event": "progress", "p": 0.42, "stage": "Shaping"}  (many)
   -> @@{"event": "done", "glb": ".../model.glb", "seconds": 61.0}  or  @@{"event": "error", "error": "..."}
   {"cmd": "ping"} -> @@{"event": "pong", "loaded": true}
@@ -70,8 +72,12 @@ QUALITY = {
     # pipeline type, sampler steps (sparse structure, shape, texture)
     "fast": ("512", 8, 8, 8),
     "standard": ("1024_cascade", 12, 12, 12),
+    # 1536_cascade is the finest grid TRELLIS.2 has; 12 steps are its own defaults (pipeline.json).
     "high": ("1536_cascade", 12, 12, 12),
 }
+# Faces kept when the mesh is simplified for the GLB. High keeps more, so thin parts (ropes, railings,
+# masts) survive the simplification; its 1536 grid makes far more faces than 200 000 to start with.
+DECIMATION = {"fast": 150000, "standard": 200000, "high": 500000}
 
 STAGES = [  # name, share of the whole job
     ("Removing the background", 0.03),
@@ -209,24 +215,34 @@ class Engine:
         p = self.pipeline
         quality = cmd.get("quality", "standard")
         ptype, ss_steps, shape_steps, tex_steps = QUALITY.get(quality, QUALITY["standard"])
-        image = Image.open(cmd["image"])
-        image.load()
-        prepared = p.preprocess_image(image)
+        from trellis2_multi import MAX_VIEWS, run_multi
         out_dir = cmd["out_dir"]
         os.makedirs(out_dir, exist_ok=True)
-        prepared.save(os.path.join(out_dir, "prepared.png"))
+        paths = [cmd["image"], *list(cmd.get("views") or [])][:MAX_VIEWS]
+        prepared_all = []
+        for i, path in enumerate(paths):
+            image = Image.open(path)
+            image.load()
+            prepared = p.preprocess_image(image)
+            prepared.save(os.path.join(out_dir, "prepared.png" if i == 0 else f"prepared-{i + 1}.png"))
+            prepared_all.append(prepared)
         PROGRESS.at(1, 0.0)
         with torch.inference_mode():
-            outputs, latents = p.run(
-                prepared,
-                seed=int(cmd.get("seed", 1)),
-                preprocess_image=False,
-                sparse_structure_sampler_params={"steps": ss_steps},
-                shape_slat_sampler_params={"steps": shape_steps},
-                tex_slat_sampler_params={"steps": tex_steps},
-                pipeline_type=ptype,
-                return_latent=True,
-            )
+            if len(prepared_all) > 1:
+                outputs, latents = run_multi(
+                    p, prepared_all, int(cmd.get("seed", 1)),
+                    {"steps": ss_steps}, {"steps": shape_steps}, {"steps": tex_steps}, ptype)
+            else:
+                outputs, latents = p.run(
+                    prepared_all[0],
+                    seed=int(cmd.get("seed", 1)),
+                    preprocess_image=False,
+                    sparse_structure_sampler_params={"steps": ss_steps},
+                    shape_slat_sampler_params={"steps": shape_steps},
+                    tex_slat_sampler_params={"steps": tex_steps},
+                    pipeline_type=ptype,
+                    return_latent=True,
+                )
         mesh = outputs[0]
         shape_slat, tex_slat, res = latents
         del outputs, latents, shape_slat, tex_slat
@@ -245,7 +261,7 @@ class Engine:
             attr_layout=p.pbr_attr_layout,
             grid_size=res,
             aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
-            decimation_target=int(cmd.get("decimation", 200000)),
+            decimation_target=int(cmd.get("decimation") or DECIMATION.get(quality, 200000)),
             texture_size=int(cmd.get("texture_size", 2048)),
             remesh=True,
             remesh_band=1,
@@ -258,6 +274,7 @@ class Engine:
         torch.cuda.empty_cache()
         torch.cuda.synchronize()
         return {"event": "done", "glb": glb_path, "seconds": round(time.time() - t0, 1),
+                "views": len(prepared_all), "grid": int(res), "pipeline": ptype,
                 "peak_vram_mb": int(torch.cuda.max_memory_allocated() / 2**20),
                 "network_blocked": list(BLOCKED), "offline": os.environ.get("HF_HUB_OFFLINE") == "1"}
 
@@ -265,6 +282,8 @@ class Engine:
 def main() -> None:
     trellis_dir = sys.argv[1]
     hf_repo = sys.argv[2] if len(sys.argv) > 2 else "microsoft/TRELLIS.2-4B"
+    # The TRELLIS.2 code goes first: this folder (on the path as the script's own, for trellis2_multi.py)
+    # also holds E.Mesh's trellis2.py, which must not hide the real trellis2 package.
     sys.path.insert(0, trellis_dir)
     engine = Engine(hf_repo)
     send({"event": "ready"})

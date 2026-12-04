@@ -24,6 +24,7 @@ from .jobs import JobStore, Model, TaskQueue
 from .tab_bridge import IMAGE_EXT, TabBridge
 
 WEB_DIR = config.REPO / "web"
+MAX_VIEWS = 4   # pictures of one object per model (trellis2_multi.MAX_VIEWS)
 MAX_UPLOAD = 25 * 1024 * 1024
 
 
@@ -37,6 +38,7 @@ class ExportRequest(BaseModel):
 
 class InboxRequest(BaseModel):
     name: str
+    views: list[str] = []      # more inbox pictures of the same object, other angles (up to 3)
     quality: str = "standard"
     seed: int = 1
     texture_size: int = 2048
@@ -94,7 +96,8 @@ class App:
 
     # ---------------------------------------------------------------- tasks
     def task_generate(self, m: Model, opts: dict, progress) -> dict:
-        result = self.engine.generate(str(m.path / m.input), str(m.path), m.settings, progress)
+        views = [str(m.path / v) for v in view_files(m)]
+        result = self.engine.generate(str(m.path / m.input), str(m.path), m.settings, progress, views=views)
         glb = Path(result["glb"])
         m.files["glb"] = glb.name
         if (m.path / "prepared.png").exists():
@@ -108,6 +111,7 @@ class App:
         progress(0.995, "Checking whether it is a character")
         self.check_character(m)
         return {"seconds": result.get("seconds"), "peak_vram_mb": result.get("peak_vram_mb"), "glb": info, "mesh": stats,
+                "views": result.get("views", 1 + len(views)), "grid": result.get("grid"),
                 "projection": surface,
                 "offline": result.get("offline"), "network_blocked": result.get("network_blocked", [])}
 
@@ -235,19 +239,29 @@ def create_app(settings: config.Settings | None = None, engine: str | None = Non
         return state.public(state.model_or_404(mid))
 
     @api.post("/api/models")
-    async def create_model(file: UploadFile = File(...), name: str = Form(""), quality: str = Form("standard"),
+    async def create_model(file: UploadFile = File(...), views: list[UploadFile] = File(default=[]),
+                           name: str = Form(""), quality: str = Form("standard"),
                            seed: int = Form(1), texture_size: int = Form(2048)):
-        ext = Path(file.filename or "x.png").suffix.lower()
-        if ext not in IMAGE_EXT:
-            raise HTTPException(400, "Please give a PNG, JPG or WebP picture.")
-        data = await file.read()
-        if len(data) > MAX_UPLOAD:
-            raise HTTPException(400, "That picture is over 25 MB.")
-        _check_image(data)
-        m = state.store.new_model(name or Path(file.filename or "Picture").stem, _settings(quality, seed, texture_size),
-                                  input_ext=ext)
-        (m.path / m.input).write_bytes(data)
+        if len(views) > MAX_VIEWS - 1:
+            raise HTTPException(400, f"Use at most {MAX_VIEWS} pictures of one object.")
+        pictures = []
+        for up in [file, *views]:
+            ext = Path(up.filename or "x.png").suffix.lower()
+            if ext not in IMAGE_EXT:
+                raise HTTPException(400, "Please give PNG, JPG or WebP pictures.")
+            data = await up.read()
+            if len(data) > MAX_UPLOAD:
+                raise HTTPException(400, "That picture is over 25 MB.")
+            _check_image(data)
+            pictures.append((ext, data))
+        m = state.store.new_model(name or Path(file.filename or "Picture").stem,
+                                  _settings(quality, seed, texture_size, len(pictures)), input_ext=pictures[0][0])
+        (m.path / m.input).write_bytes(pictures[0][1])
         m.files["input"] = m.input
+        for i, (ext, data) in enumerate(pictures[1:], start=2):
+            (m.path / f"view{i}{ext}").write_bytes(data)
+            m.files[f"view{i}"] = f"view{i}{ext}"
+        state.store.save(m)
         state.queue.submit(m, "generate")
         return state.public(m)
 
@@ -267,12 +281,23 @@ def create_app(settings: config.Settings | None = None, engine: str | None = Non
 
     @api.post("/api/inbox/generate")
     def inbox_generate(req: InboxRequest):
-        p = (settings.inbox_dir / req.name).resolve()
-        if p.parent != settings.inbox_dir.resolve() or not p.exists() or p.suffix.lower() not in IMAGE_EXT:
-            raise HTTPException(404, "No such picture in the inbox")
-        m = state.store.new_model(p.stem, _settings(req.quality, req.seed, req.texture_size), input_ext=p.suffix.lower())
+        if len(req.views) > MAX_VIEWS - 1:
+            raise HTTPException(400, f"Use at most {MAX_VIEWS} pictures of one object.")
+        found = []
+        for name in [req.name, *req.views]:
+            p = (settings.inbox_dir / name).resolve()
+            if p.parent != settings.inbox_dir.resolve() or not p.exists() or p.suffix.lower() not in IMAGE_EXT:
+                raise HTTPException(404, "No such picture in the inbox")
+            found.append(p)
+        p = found[0]
+        m = state.store.new_model(p.stem, _settings(req.quality, req.seed, req.texture_size, len(found)),
+                                  input_ext=p.suffix.lower())
         shutil.copyfile(p, m.path / m.input)
         m.files["input"] = m.input
+        for i, extra in enumerate(found[1:], start=2):
+            shutil.copyfile(extra, m.path / f"view{i}{extra.suffix.lower()}")
+            m.files[f"view{i}"] = f"view{i}{extra.suffix.lower()}"
+        state.store.save(m)
         state.queue.submit(m, "generate")
         return state.public(m)
 
@@ -335,12 +360,20 @@ def create_app(settings: config.Settings | None = None, engine: str | None = Non
     return api
 
 
-def _settings(quality: str, seed: int, texture_size: int) -> dict:
-    return {
+def _settings(quality: str, seed: int, texture_size: int, views: int = 1) -> dict:
+    out = {
         "quality": quality if quality in ("fast", "standard", "high") else "standard",
         "seed": max(0, int(seed)),
         "texture_size": texture_size if texture_size in (1024, 2048, 4096) else 2048,
     }
+    if views > 1:
+        out["views"] = views
+    return out
+
+
+def view_files(m: Model) -> list[str]:
+    """The extra pictures of a several-picture model (files view2, view3, view4), in order."""
+    return [m.files[k] for k in sorted(m.files) if k.startswith("view") and k[4:].isdigit()]
 
 
 def _check_image(data: bytes) -> None:

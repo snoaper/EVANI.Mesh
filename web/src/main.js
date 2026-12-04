@@ -16,6 +16,8 @@ const S = {
   loading: false,
   viewKind: 'rigged',
   pending: null, // { kind: 'file', file, url } | { kind: 'pic', pic, url }
+  views: [], // more pictures of the same object from other angles, the same shape as pending (up to 3)
+  addingView: false, // in the Evani tab: the next picture picked below becomes another angle
   quality: 'standard',
   online: false,
   server: null,
@@ -27,6 +29,7 @@ const S = {
   lastState: {},
 }
 
+const MAX_PICTURES = 4 // pictures of one object per model, the chosen one included
 const FILE_NAMES = { glb: 'model.glb', obj: 'model-obj.zip', fbx: 'model.fbx', rigged: 'animated.glb', rigfbx: 'animated.fbx' }
 const EXPORT_OF = { obj: 'obj', fbx: 'fbx', rigfbx: 'rigfbx' }
 const LABEL = { glb: 'GLB', obj: 'OBJ', fbx: 'FBX', rigged: 'Animated GLB', rigfbx: 'Animated FBX' }
@@ -148,7 +151,7 @@ function renderHistory() {
     else if (rigRefused(m)) line = `Ready · ${ago(m.finished || m.created)}`
     else if (m.state === 'failed') line = m.has_model ? `${m.task === 'rig' ? 'Rigging' : 'Export'} failed` : 'Failed'
     else if (m.state === 'cancelled') line = m.has_model ? 'Ready' : 'Cancelled'
-    else line = `${m.files.rigged ? 'Animated' : 'Ready'} · ${ago(m.finished || m.created)}`
+    else line = `${m.files.rigged ? 'Animated' : 'Ready'}${(m.settings && m.settings.views) > 1 ? ` · ${m.settings.views} pictures` : ''} · ${ago(m.finished || m.created)}`
     s.textContent = line
     s.title = rigRefused(m) ? 'Not a character, so it can’t be rigged' : m.error || line
     s.classList.toggle('bad', m.state === 'failed' && !rigRefused(m))
@@ -293,6 +296,7 @@ function renderStats(m, stats) {
   if (stats) parts.push(`${stats.triangles.toLocaleString()} triangles`)
   if (stats && stats.textured) parts.push(glb.has_metal_rough_texture ? 'PBR textures' : 'textured')
   if (m.result && m.result.generate && m.result.generate.seconds) parts.push(`made in ${Math.round(m.result.generate.seconds)} s`)
+  if ((m.settings && m.settings.views) > 1) parts.push(`from ${m.settings.views} pictures`)
   $('#stats').textContent = parts.join(' · ')
 }
 
@@ -360,6 +364,94 @@ function setPending(p) {
     $('#selected-name').title = $('#selected-name').textContent
   }
   $$('.pic').forEach((el) => el.classList.toggle('on', !!(p && p.kind === 'pic' && el.dataset.path === p.pic.path)))
+  renderViews()
+}
+
+// ------------------------------------------------------------------ other angles of the same object
+const itemId = (it) => (it.kind === 'file' ? `file:${it.file.name}:${it.file.size}` : `pic:${it.pic.path}`)
+const itemName = (it) => (it.kind === 'file' ? it.file.name || 'Pasted picture' : it.pic.name)
+
+function renderViews() {
+  const box = $('#views')
+  box.hidden = !S.pending
+  if (!S.pending) {
+    S.addingView = false
+    return
+  }
+  const row = $('#views-row')
+  row.replaceChildren()
+  S.views.forEach((v, i) => {
+    const cell = document.createElement('div')
+    cell.className = 'view'
+    cell.title = itemName(v)
+    const img = document.createElement('img')
+    img.alt = itemName(v)
+    img.src = v.url || ''
+    const tag = document.createElement('span')
+    tag.className = 'tag'
+    tag.textContent = itemName(v)
+    const x = document.createElement('button')
+    x.className = 'view-x'
+    x.type = 'button'
+    x.innerHTML = '&times;'
+    x.title = 'Remove this picture'
+    x.setAttribute('aria-label', `Remove ${itemName(v)}`)
+    x.addEventListener('click', () => {
+      S.views.splice(i, 1)
+      renderViews()
+    })
+    cell.append(img, tag, x)
+    row.appendChild(cell)
+  })
+  const total = 1 + S.views.length
+  if (total < MAX_PICTURES) {
+    const add = document.createElement('button')
+    add.type = 'button'
+    add.className = 'view-add' + (S.addingView ? ' armed' : '')
+    add.innerHTML = S.addingView ? '<b>&#8593;</b><span>Pick it above</span>' : '<b>+</b><span>Add angle</span>'
+    add.title = T.canUpload ? 'Add another picture of the same object' : 'Then pick another picture of the same object in the list above'
+    add.addEventListener('click', () => {
+      if (T.canUpload) {
+        $('#view-file').click()
+      } else {
+        S.addingView = !S.addingView
+        renderViews()
+      }
+    })
+    row.appendChild(add)
+  }
+  $('#views-count').textContent = `${total} of ${MAX_PICTURES}`
+  $('#views-hint').textContent = S.addingView
+    ? 'Now pick another picture of the same object in the list above.'
+    : 'Up to 4 pictures in all, of one object from different sides (front, side, three-quarter, top), each on a plain background.'
+}
+
+function addView(item) {
+  if (!S.pending) {
+    setPending(item)
+    return
+  }
+  S.addingView = false
+  const ids = [S.pending, ...S.views].map(itemId)
+  if (ids.includes(itemId(item))) {
+    msg('That picture is already chosen.')
+  } else if (1 + S.views.length >= MAX_PICTURES) {
+    msg(`Use at most ${MAX_PICTURES} pictures of one object.`, true)
+  } else {
+    S.views.push(item)
+    msg('')
+  }
+  renderViews()
+}
+
+function takeViewFiles(list) {
+  for (const file of Array.from(list || [])) {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      msg('Please use PNG, JPG or WebP pictures.', true)
+      continue
+    }
+    addView({ kind: 'file', file, url: URL.createObjectURL(file) })
+  }
 }
 
 function opts(name) {
@@ -404,6 +496,17 @@ async function takeFile(file) {
   msg('')
 }
 
+// Several files at once (chosen or dropped together): the first is the main picture, the rest other angles.
+async function takeFiles(list) {
+  const files = Array.from(list || [])
+  if (!files.length) return
+  await takeFile(files[0])
+  if (files.length > 1 && T.canUpload && S.pending) {
+    S.views = []
+    takeViewFiles(files.slice(1))
+  }
+}
+
 async function loadPictures(autoPick) {
   const box = $('#pics')
   $('#pics-title').textContent = inEvani ? 'Pictures in this project' : 'From the inbox folder'
@@ -429,7 +532,8 @@ async function loadPictures(autoPick) {
     Promise.resolve(T.pictureUrl(pic)).then((url) => { b.querySelector('img').src = url; b._url = url }).catch(() => {})
     b.addEventListener('click', async () => {
       const url = b._url || (await T.pictureUrl(pic))
-      setPending({ kind: 'pic', pic, url })
+      if (S.addingView && S.pending) addView({ kind: 'pic', pic, url })
+      else setPending({ kind: 'pic', pic, url })
     })
     if (autoPick && pic.name === autoPick) b.click()
   }
@@ -443,8 +547,15 @@ async function go() {
   msg('Sending to the graphics card…')
   try {
     let created
-    if (p.kind === 'file') created = await T.submitUpload(p.file, opts(p.file.name.replace(/\.[^.]+$/, '')))
-    else created = await T.submitPicture(p.pic, opts(p.pic.name.replace(/\.[^.]+$/, '')))
+    const views = S.views.slice()
+    const name = itemName(p).replace(/\.[^.]+$/, '')
+    if (p.kind === 'file' || views.some((v) => v.kind === 'file')) {
+      // A file from this computer goes up as an upload; inbox pictures beside it go up the same way.
+      const files = await Promise.all([p, ...views].map((v) => T.asFile(v)))
+      created = await T.submitUpload(files[0], opts(name), files.slice(1))
+    } else {
+      created = await T.submitPicture(p.pic, opts(name), views.map((v) => v.pic))
+    }
     const id = created.id || created.model
     msg('')
     await refresh()
@@ -548,7 +659,11 @@ function wire() {
     $('#pick').addEventListener('click', (e) => { e.stopPropagation(); file.click() })
     drop.addEventListener('click', () => file.click())
     drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') file.click() })
-    file.addEventListener('change', () => takeFile(file.files[0]))
+    file.addEventListener('change', () => takeFiles(file.files))
+    $('#view-file').addEventListener('change', (e) => {
+      takeViewFiles(e.target.files)
+      e.target.value = ''
+    })
   } else {
     drop.classList.add('off')
     drop.querySelector('strong').textContent = 'Pick a picture below'
@@ -557,9 +672,15 @@ function wire() {
   }
   ;['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over') }))
   ;['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')))
-  drop.addEventListener('drop', (e) => { e.preventDefault(); takeFile(e.dataTransfer.files[0]) })
+  drop.addEventListener('drop', (e) => { e.preventDefault(); takeFiles(e.dataTransfer.files) })
   window.addEventListener('dragover', (e) => e.preventDefault())
-  window.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) takeFile(e.dataTransfer.files[0]) })
+  window.addEventListener('drop', (e) => {
+    e.preventDefault()
+    const into = e.target && e.target.closest ? e.target : document.body
+    if (into.closest('#drop')) return // the drop box handles its own
+    if (into.closest('#views') && S.pending) takeViewFiles(e.dataTransfer.files)
+    else if (e.dataTransfer.files[0]) takeFiles(e.dataTransfer.files)
+  })
   window.addEventListener('paste', (e) => {
     const item = Array.from(e.clipboardData ? e.clipboardData.items : []).find((i) => i.type.startsWith('image/'))
     if (item) takeFile(item.getAsFile())

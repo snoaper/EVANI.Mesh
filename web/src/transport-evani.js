@@ -96,8 +96,11 @@ export class EvaniTransport {
     return (s && s.models) || []
   }
 
-  async request(cmd, params, sourcePath) {
-    const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+  newId() {
+    return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+  }
+
+  async request(cmd, params, sourcePath, id = this.newId()) {
     const parts = [id, cmd, ...Object.entries(params).map(([k, v]) => `${k}=${v}`)]
     const name = parts.join('~') + extOf(sourcePath)
     await window.evani.files.copy(sourcePath, `${TAB}/requests/${name}`)
@@ -118,11 +121,19 @@ export class EvaniTransport {
     throw new Error('The E.Mesh server did not answer. Is it running? Start it with "emesh" in the EVANI.Mesh folder.')
   }
 
-  async submitPicture(pic, opts) {
-    const id = await this.request('gen', {
-      q: opts.quality, s: String(opts.seed), t: String(opts.textureSize), n: b64name(shortName(opts.name || pic.name || 'Picture')),
-    }, pic.path)
-    return this.answer(id)
+  // views: more pictures of the same object from other angles (project pictures), up to 3. Each is copied
+  // first as <id>~view~i=<2..4>; the gen request then says how many to wait for (v).
+  async submitPicture(pic, opts, views = []) {
+    const id = this.newId()
+    for (let i = 0; i < views.length; i++) {
+      await window.evani.files.copy(views[i].path, `${TAB}/requests/${id}~view~i=${i + 2}${extOf(views[i].path)}`)
+    }
+    await this.request('gen', {
+      q: opts.quality, s: String(opts.seed), t: String(opts.textureSize),
+      ...(views.length ? { v: String(views.length) } : {}),
+      n: b64name(shortName(opts.name || pic.name || 'Picture')),
+    }, pic.path, id)
+    return this.answer(id, views.length ? 80000 : 20000)
   }
 
   // Text route: Evani's image maker (the owner's signed-in ChatGPT plan) makes the picture,

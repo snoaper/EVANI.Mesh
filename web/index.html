@@ -42,11 +42,17 @@
           <span>or paste it, or <button class="link" id="pick">choose a file</button></span>
           <span class="hint">PNG, JPG or WebP. One object or character, plain background works best.</span>
         </div>
-        <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <input type="file" id="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
       </div>
       <div class="drop-note" id="drop-note" hidden></div>
       <div class="pics-head"><span id="pics-title">Pictures</span><button class="link" id="pics-refresh">Refresh</button></div>
       <div class="pics" id="pics"></div>
+      <div class="views" id="views" hidden>
+        <div class="pics-head"><span>Other angles of the same object <span class="opt">(optional)</span></span><span id="views-count"></span></div>
+        <div class="views-row" id="views-row"></div>
+        <p class="hint" id="views-hint">Up to 4 pictures in all, of one object from different sides (front, side, three-quarter, top), each on a plain background.</p>
+        <input type="file" id="view-file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+      </div>
     </div>
 
     <div class="src src-text" hidden>

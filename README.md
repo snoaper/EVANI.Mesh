@@ -91,7 +91,8 @@ It doesn't start by itself after a restart of the PC: run `emesh` again. While i
 - **Text:** in the Evani tab, type a description and press *Make picture, then 3D*. Evani's image maker draws the picture
   on your signed-in ChatGPT plan; the first time, Evani asks you once on a card. The picture then goes to the local
   3D model like any other. No image model is downloaded or run locally.
-- **Settings:** Quality is *Fast* (512 pipeline, 8 steps), *Standard* (1024 cascade) or *High* (1536 cascade).
+- **Settings:** Quality is *Fast* (512 pipeline, 8 steps, 150 000 faces), *Standard* (1024 cascade, 200 000 faces)
+  or *High* (1536 cascade, 500 000 faces).
   You can also set the texture size (1024, 2048 or 4096) and a seed for repeatable results.
 - **Queue:** jobs wait their turn. Only one job uses the graphics card at a time, and you can cancel a job.
   History is kept between runs.
@@ -128,6 +129,50 @@ It doesn't start by itself after a restart of the PC: run `emesh` again. While i
   not used, and the head is placed from the model's outline instead. The joints picture (`rig/joints.png`) shows them
   as grey rings.
 
+- **Several pictures of one object:** after choosing a picture, *Other angles of the same object* takes up to three
+  more (four in all), for example front, side and top. On the web page press *Add angle* or choose several files at
+  once (the first is the main picture). In the Evani tab press *Add angle*, then pick the picture in the list. Each
+  has a small remove button. See *Several pictures* below for what it does and what it costs.
+
+## Getting the best results
+
+- **Use a three-quarter view.** A picture from slightly to one side and slightly above shows the front, one side and
+  the top at once. A flat side-on or straight front-on picture hides the depth, so TRELLIS.2 has to guess it.
+- **Plain background.** One object on a plain, light or neutral background, with nothing touching it. Busy or dark
+  scenes (sea, fog, a dark vignette) confuse the background remover and leave floating specks on the model.
+- **The whole object in frame, with some margin.** Nothing cut off at the edges.
+- **Even light.** Soft light from all sides. Deep shadows and dramatic lighting get painted into the texture.
+- **Avoid thin, wire-like parts where you can.** Ropes, rigging, wires, antennas, hair strands and chains are thinner
+  than one cell of the model's 3D grid (about 1/1536 of the object's size at High, 1/1024 at Standard). They come out
+  as chunky strands, blobs or gaps whatever the picture. Solid parts (hull, sails, body, wheels) come out well.
+- **Bigger pictures don't help.** TRELLIS.2 shrinks a picture to at most 1024 px, then reads it at 512 px for the
+  overall shape and at 1024 px for detail and colours. About 1024 px on the long side is plenty; a 4000 px picture
+  gives the same result. (The older TRELLIS reads pictures at 518 px.)
+- **High quality** is the best this 8 GB card can do. It uses TRELLIS.2's finest grid (1536), keeps 500 000 faces
+  instead of 200 000 so thin parts survive the simplification, and with a 4096 px texture it gives the sharpest
+  colours. It takes about two to four times as long as Standard. It peaked at about 3.2 GB of graphics memory in
+  low-memory mode, so it fits. There is no finer grid in TRELLIS.2 to go to.
+- **Try another seed** if one part comes out wrong. The same picture with another seed gives a different guess.
+
+### Several pictures
+
+TRELLIS.2 itself takes one picture (`Trellis2ImageTo3DPipeline.run` in the Windows build; its own API notes say
+"Trellis 2 is single-image only"). Its three generating stages (shape outline, surface, texture) all use the same
+flow sampler and read the picture only as a list of picture tokens. That is the same set-up as the older TRELLIS,
+whose `run_multi_image` ("multidiffusion") uses several pictures without retraining. E.Mesh does the same for
+TRELLIS.2 (`backend/emesh/engines/trellis2_multi.py`). At every step the model makes one prediction per picture, the
+predictions are averaged, and then the usual guidance is applied. Each picture pulls the one shared 3D shape towards
+what it shows.
+
+- It needs no new weights and almost no extra graphics memory (the passes run one after another).
+- Each generating step runs once per picture, so four pictures take roughly two to four times as long.
+- The pictures must really show the same object: the same colours and parts, each on a plain background. The model
+  isn't told which angle each picture shows. It works that out itself, as it does for one picture. Pictures that
+  disagree (a different number of masts, say) give a blurred mix.
+- Hidden sides get better: a back or top that one picture can't show comes from another picture rather than a guess.
+  Thin parts don't get thinner, because the grid size stays the same.
+- The picture projection (colour touch-up) uses the main picture only.
+
 ### How the Evani tab reaches the server
 
 Evani.App's custom tabs run sandboxed and **may not connect to a server on this computer**: localhost is refused
@@ -136,7 +181,9 @@ So the tab and the server talk through files (`backend/emesh/tab_bridge.py`):
 
 - **Tab to server:** the tab copies the chosen picture into `<project>/.evani/tabs/emesh/requests/`. The file name
   carries the request, for example `r123~gen~q=standard~s=1~t=2048~n=<name>.png`. Rig, export, cancel and delete
-  requests work the same way.
+  requests work the same way. For several pictures of one object the tab first copies each extra picture as
+  `r123~view~i=2.png` (3, 4), then sends the gen request with `~v=<how many>`; the server waits up to a minute for
+  them and keeps them with the model.
 - **Server to tab:** the server writes `<project>/.evani/tabs/emesh/status.json` (a heartbeat, the answers and the
   models with their progress) and keeps the models in `<project>/.evani/tabs/emesh/models/<id>/`.
   Files over 6 MB are also split into parts, because the tab reads up to 8 MB at a time.
@@ -199,7 +246,12 @@ the viewer under the Evani tab's own page rules (no `fetch()` at all, pictures f
 shows its base-colour texture. three.js reads a GLB's textures with `fetch(blob:)` by default, which the tab refuses,
 so the viewer decodes them through an `<img>` instead (Dec 2026: every model showed plain white in the tab). The tab
 harness serves its page under the same rules, so such a break shows there too.
+`tests/test_multiview.py` checks the several-pictures maths against TRELLIS.2's own flow sampler (one pass per
+picture, averaged, then guidance) and the upload, inbox and tab-mailbox routes. `node tests/multiview_ui.mjs` drives
+*Other angles* on the web page and in the tab harness with the stand-in engine, at 1280, 700 and 2560 px wide.
 `tools/shoot.mjs` and `tools/shoot-states.mjs` take the hidden, muted pictures used for review.
+`tools/compare-models.mjs <out.png> "<label>=<model.glb>[@<degrees>]" ...` draws several models side by side from the
+same camera (textured and clay).
 
 ## Layout
 

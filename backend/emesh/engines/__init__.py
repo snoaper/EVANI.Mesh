@@ -1,4 +1,5 @@
-"""Image-to-3D engines. Each takes a picture and writes a textured model.glb into a folder."""
+"""Image-to-3D engines. Each takes a picture (and optionally more pictures of the same object from other
+angles, `views`) and writes a textured model.glb into a folder."""
 from __future__ import annotations
 
 from typing import Callable, Protocol
@@ -13,7 +14,8 @@ class Cancelled(Exception):
 class Engine(Protocol):
     name: str
 
-    def generate(self, image: str, out_dir: str, settings: dict, progress: ProgressFn) -> dict: ...
+    def generate(self, image: str, out_dir: str, settings: dict, progress: ProgressFn,
+                 views: list[str] | None = None) -> dict: ...
 
     def cancel(self) -> None: ...
 

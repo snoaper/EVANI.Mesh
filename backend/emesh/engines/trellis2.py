@@ -104,18 +104,19 @@ class Trellis2Engine:
                         self._stop()
 
     # ---------------------------------------------------------------- engine API
-    def generate(self, image: str, out_dir: str, settings: dict, progress: ProgressFn) -> dict:
+    def generate(self, image: str, out_dir: str, settings: dict, progress: ProgressFn,
+                 views: list[str] | None = None) -> dict:
         with self.lock:
             self.cancelled = False
             self.last_used = time.time()
             progress(0.0, "Starting the model")
             self._start()
             self._send({
-                "cmd": "generate", "image": image, "out_dir": out_dir,
+                "cmd": "generate", "image": image, "views": list(views or []), "out_dir": out_dir,
                 "seed": int(settings.get("seed", 1)),
                 "quality": settings.get("quality", "standard"),
                 "texture_size": int(settings.get("texture_size", 2048)),
-                "decimation": int(settings.get("decimation", 200000)),
+                "decimation": int(settings.get("decimation") or 0),  # 0: the quality's own default
             })
             try:
                 while True:

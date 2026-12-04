@@ -7,6 +7,10 @@ the open project's files and copy a project file into their own folder, .evani/t
                   <project>/.evani/tabs/emesh/requests/ under a name that carries the request:
                       <request id>~<command>~key=value~key=value.<ext>
                   commands: gen (the file is the picture), rig, exp, cancel, del, hello
+                  Several pictures of one object: the tab first copies each extra picture as
+                      <request id>~view~i=<2..4>.<ext>
+                  then the gen request with ~v=<how many extra>; the server waits for them, then moves
+                  them into the model as view2, view3, view4. Unclaimed view files go after VIEW_TTL.
   server -> tab   The server writes <project>/.evani/tabs/emesh/status.json (its heartbeat, the answers
                   to requests and that project's models with their file paths), and keeps each model's
                   files in <project>/.evani/tabs/emesh/models/<id>/. Files bigger than the tab may read in
@@ -33,6 +37,9 @@ PART_BYTES = 6 * 1024 * 1024        # the tab reads files of up to 8 MB; parts s
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 REQ_RE = re.compile(r"^(?P<id>[A-Za-z0-9_-]{4,40})~(?P<cmd>[a-z]{2,8})(?P<rest>(~[a-z]{1,8}=[A-Za-z0-9_.-]{0,120})*)(?P<ext>\.[A-Za-z0-9]{1,5})$")
 QUALITIES = {"fast", "standard", "high"}
+MAX_VIEWS = 4          # pictures of one object per model
+VIEW_WAIT = 60.0       # a gen request waits this long for its extra pictures to arrive
+VIEW_TTL = 600.0       # extra pictures nobody asked for are removed after this
 TEXTURES = {1024, 2048, 4096}
 
 
@@ -187,8 +194,17 @@ class TabBridge:
             if not req:
                 _unlink(f)
                 continue
+            if req["cmd"] == "view":  # waits for its gen request (see handle)
+                try:
+                    if now - f.stat().st_mtime > VIEW_TTL:
+                        _unlink(f)
+                except OSError:
+                    pass
+                continue
             try:
-                answer = self.handle(project, req, f)
+                answer = self.handle(project, req, f, now)
+                if answer is None:
+                    continue  # still waiting for its extra pictures
             except Exception as e:  # noqa: BLE001
                 traceback.print_exc()
                 answer = {"ok": False, "error": str(e)[:300]}
@@ -203,24 +219,42 @@ class TabBridge:
                     del bucket[old]
                 self.dirty.add(key)
 
-    def handle(self, project: Path, req: dict, file: Path) -> dict:
+    def handle(self, project: Path, req: dict, file: Path, now: float | None = None) -> dict | None:
         cmd, p = req["cmd"], req["params"]
         if cmd == "hello":
             return {"ok": True}
         if cmd == "gen":
             if req["ext"] not in IMAGE_EXT:
                 return {"ok": False, "error": "That file is not a PNG, JPG or WebP picture."}
+            extra = int(p["v"]) if p.get("v", "").isdigit() else 0
+            if extra > MAX_VIEWS - 1:
+                return {"ok": False, "error": f"Use at most {MAX_VIEWS} pictures of one object."}
+            views = []
+            for k in range(2, extra + 2):
+                hits = [x for x in file.parent.glob(f"{req['id']}~view~i={k}.*")
+                        if x.suffix.lower() in IMAGE_EXT and (now or time.time()) - x.stat().st_mtime >= 0.6]
+                if not hits:
+                    if (now or time.time()) - file.stat().st_mtime < VIEW_WAIT:
+                        return None
+                    return {"ok": False, "error": "Not all the pictures arrived. Please try again."}
+                views.append(hits[0])
             settings = {
                 "quality": p.get("q") if p.get("q") in QUALITIES else "standard",
                 "seed": int(p["s"]) if p.get("s", "").isdigit() else 1,
                 "texture_size": int(p["t"]) if p.get("t", "").isdigit() and int(p["t"]) in TEXTURES else 2048,
                 "prompt": unb64name(p.get("p", "")),
             }
+            if views:
+                settings["views"] = 1 + len(views)
             name = unb64name(p.get("n", "")) or settings["prompt"] or "Picture"
             m = self.store.new_model(name, settings, source="tab:" + project.name,
                                      base_dir=project / TAB_DIR / "models", input_ext=req["ext"], request=req["id"])
             shutil.move(str(file), str(m.path / m.input))
             m.files["input"] = m.input
+            for k, v in enumerate(views, start=2):
+                shutil.move(str(v), str(m.path / f"view{k}{v.suffix.lower()}"))
+                m.files[f"view{k}"] = f"view{k}{v.suffix.lower()}"
+            self.store.save(m)
             self.tasks.submit(m, "generate")
             return {"ok": True, "model": m.id}
         mid = p.get("j", "")
@@ -263,7 +297,7 @@ class TabBridge:
                 continue
             rel = path.relative_to(project).as_posix()
             parts = [name]
-            if m.state not in ("queued", "running") or kind == "input":
+            if m.state not in ("queued", "running") or kind == "input" or kind.startswith("view"):
                 parts = split_parts(path)
             folder = path.parent.relative_to(project).as_posix()
             files[kind] = {"name": name, "path": rel, "size": path.stat().st_size,

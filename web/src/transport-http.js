@@ -32,9 +32,11 @@ export class HttpTransport {
     return items.map((m) => ({ ...m, files: Object.fromEntries(Object.entries(m.urls || {}).map(([k, url]) => [k, { url, size: (m.sizes || {})[k] || 0, name: url.split('/').pop() }])) }))
   }
 
-  async submitUpload(file, opts) {
+  // views: more pictures of the same object from other angles (File objects), up to 3.
+  async submitUpload(file, opts, views = []) {
     const fd = new FormData()
     fd.append('file', file, file.name || 'picture.png')
+    for (const v of views) fd.append('views', v, v.name || 'picture.png')
     fd.append('name', opts.name || '')
     fd.append('quality', opts.quality)
     fd.append('seed', String(opts.seed))
@@ -51,11 +53,20 @@ export class HttpTransport {
     return pic.url
   }
 
-  async submitPicture(pic, opts) {
+  async submitPicture(pic, opts, views = []) {
     return json(await fetch(this.base + '/api/inbox/generate', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: pic.name, quality: opts.quality, seed: opts.seed, texture_size: opts.textureSize }),
+      body: JSON.stringify({ name: pic.name, views: views.map((v) => v.name), quality: opts.quality, seed: opts.seed, texture_size: opts.textureSize }),
     }))
+  }
+
+  // A chosen picture as a File: a file from this computer as it is, an inbox picture fetched from the server.
+  async asFile(item) {
+    if (item.kind === 'file') return item.file
+    const res = await fetch(item.pic.url, { cache: 'no-store' })
+    if (!res.ok) throw new Error(`Could not read ${item.pic.name}`)
+    const blob = await res.blob()
+    return new File([blob], item.pic.name, { type: blob.type || 'image/png' })
   }
 
   async post(path, body) {
