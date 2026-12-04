@@ -26,3 +26,6 @@ emesh.local.json
 
 # Node helpers used only to build the viewer bundle
 node_modules/
+
+# Pictures made by Evani's image maker for text prompts (inputs, not source)
+generated-images/
