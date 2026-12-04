@@ -24,7 +24,13 @@ if (!out || !models.length) {
   console.error('Usage: node tools/compare-models.mjs <out.png> "<label>=<model.glb>[@<degrees>]" ...')
   process.exit(2)
 }
-const VIEWS = { '3q': [0.55, 0.32, 0.77], side: [0, 0.12, 1], front: [1, 0.15, 0], top: [0.15, 1, 0.25] }
+// view: [camera direction, zoom (1 = whole model), aim point as a share of the model's size from its centre]
+const VIEWS = {
+  '3q': [[0.55, 0.32, 0.77], 1, [0, 0, 0]], side: [[0, 0.12, 1], 1, [0, 0, 0]], front: [[1, 0.15, 0], 1, [0, 0, 0]],
+  top: [[0.15, 1, 0.25], 1, [0, 0, 0]], broadside: [[1, 0.15, 0], 1, [0, 0, 0]],
+  close: [[1, 0.25, 0.35], 0.4, [0, 0.12, 0.18]], // a close look at the upper middle (rigging, sails, rails)
+}
+const NAMES = { '3q': 'three-quarter', close: 'close-up' }
 const views = flag('views', '3q,side').split(',')
 const size = Number(flag('size', 560))
 
@@ -71,14 +77,16 @@ try {
     let row = 0
     for (const v of views) {
       for (const mode of ['textured', 'clay']) {
-        const shot = await page.evaluate(async ({ dir, mode }) => {
+        const [dir, zoom, aim] = VIEWS[v]
+        const shot = await page.evaluate(async ({ dir, zoom, aim, mode }) => {
           const V = window.viewer
           const T = window.THREE
           V.setMode(mode)
           const box = new T.Box3().setFromObject(V.root)
-          const c = box.getCenter(new T.Vector3())
-          const r = Math.max(box.getSize(new T.Vector3()).length() / 2, 0.1)
-          const dist = r / Math.sin((V.camera.fov * Math.PI) / 360) * 1.0
+          const sz = box.getSize(new T.Vector3())
+          const c = box.getCenter(new T.Vector3()).add(new T.Vector3(aim[0] * sz.x, aim[1] * sz.y, aim[2] * sz.z))
+          const r = Math.max(sz.length() / 2, 0.1)
+          const dist = (r / Math.sin((V.camera.fov * Math.PI) / 360)) * zoom
           V.camera.position.copy(c).addScaledVector(new T.Vector3(...dir).normalize(), dist)
           V.controls.target.copy(c)
           V.camera.near = dist / 100
@@ -88,9 +96,9 @@ try {
           await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)))
           V.renderer.render(V.scene, V.camera)
           return V.renderer.domElement.toDataURL('image/png')
-        }, { dir: VIEWS[v], mode })
+        }, { dir, zoom, aim, mode })
         cells[row] = cells[row] || []
-        cells[row][i] = { shot, caption: `${v === '3q' ? 'three-quarter' : v} · ${mode}` }
+        cells[row][i] = { shot, caption: `${NAMES[v] || v} · ${mode}` }
         row++
       }
     }

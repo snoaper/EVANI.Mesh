@@ -150,8 +150,9 @@ It doesn't start by itself after a restart of the PC: run `emesh` again. While i
   gives the same result. (The older TRELLIS reads pictures at 518 px.)
 - **High quality** is the best this 8 GB card can do. It uses TRELLIS.2's finest grid (1536), keeps 500 000 faces
   instead of 200 000 so thin parts survive the simplification, and with a 4096 px texture it gives the sharpest
-  colours. It takes about two to four times as long as Standard. It peaked at about 3.2 GB of graphics memory in
-  low-memory mode, so it fits. There is no finer grid in TRELLIS.2 to go to.
+  colours. It takes about three to four times as long as Standard (the pirate ship: about 40 minutes on a busy PC,
+  against 13 for Standard). It peaked at 4.8 to 5.3 GB of graphics memory in low-memory mode, so it fits 8 GB, and
+  the ship kept the full 1536 grid. There is no finer grid in TRELLIS.2 to go to.
 - **Try another seed** if one part comes out wrong. The same picture with another seed gives a different guess.
 
 ### Several pictures
