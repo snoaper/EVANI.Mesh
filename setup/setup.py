@@ -31,7 +31,11 @@ TORCH_INDEX = "https://download.pytorch.org/whl/cu128"
 TORCH_PACKAGES = ["torch==2.8.0+cu128", "torchvision==0.23.0+cu128", "torchaudio==2.8.0+cu128"]
 XFORMERS = "xformers==0.0.32.post2"
 # What E.Mesh itself adds to the TRELLIS.2 build's own pinned list.
-EMESH_PACKAGES = ["pytest==8.4.2", "pytest-timeout==2.4.0"]
+EMESH_PACKAGES = ["pytest==8.4.2", "pytest-timeout==2.4.0", "onnxruntime==1.32.0"]
+
+# RTMPose-m (OpenMMLab, Apache-2.0): finds the body joints for rigging, on the CPU.
+RTMPOSE_URL = ("https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
+               "rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504.zip")
 
 EXTRA_MODELS = {
     "dinov3": [
@@ -205,6 +209,23 @@ def step_weights(settings: config.Settings) -> None:
     run([sys.executable, "-c", HF_SCRIPT, config.TRELLIS2_HF_REPO],
         env={"HF_HOME": str(settings.hf_home), "HF_HUB_DISABLE_SYMLINKS_WARNING": "1", "HF_HUB_DISABLE_TELEMETRY": "1"})
     step_extra_models(settings)
+    step_pose_model(settings)
+
+
+def step_pose_model(settings: config.Settings) -> None:
+    dest = settings.models_dir / "rtmpose"
+    if list(dest.glob("**/end2end.onnx")):
+        say("RTMPose already downloaded.")
+        return
+    dest.mkdir(parents=True, exist_ok=True)
+    zip_path = dest / "rtmpose-m.zip"
+    say("Downloading RTMPose-m (50 MB) for finding joints when rigging...")
+    download(RTMPOSE_URL, zip_path)
+    with zipfile.ZipFile(zip_path) as zf:
+        zf.extractall(dest)
+    zip_path.unlink()
+    if not list(dest.glob("**/end2end.onnx")):
+        raise SystemExit("[setup] the RTMPose download held no end2end.onnx")
 
 
 def step_blender(settings: config.Settings) -> None:

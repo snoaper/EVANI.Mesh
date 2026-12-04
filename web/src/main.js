@@ -23,6 +23,7 @@ const S = {
   deleteArmed: null,
   promptBusy: false,
   stats: null,
+  lastState: {},
 }
 
 const FILE_NAMES = { glb: 'model.glb', obj: 'model-obj.zip', fbx: 'model.fbx', rigged: 'animated.glb', rigfbx: 'animated.fbx' }
@@ -184,6 +185,11 @@ function wantedKind(m) {
 async function renderSelected() {
   const m = selected()
   const busy = $('#busy')
+  if (m) {
+    const was = S.lastState[m.id]
+    S.lastState[m.id] = m.state
+    if (was && was !== m.state && (m.state === 'done' || m.state === 'cancelled')) msg('')
+  }
   $('#empty').hidden = !!(m && (m.has_model || active(m)))
   if (!m) {
     busy.hidden = true

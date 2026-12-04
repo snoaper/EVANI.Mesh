@@ -27,6 +27,45 @@ os.environ.setdefault("TORCHDYNAMO_DISABLE", "1")
 _real_stdout = sys.stdout
 sys.stdout = sys.stderr  # model code prints a lot: keep stdout for answers only
 
+# ---------------------------------------------------------------- no internet while generating
+# Every Python network connection from this process must stay on this computer. Anything else is
+# refused and counted, so "no external calls" is enforced, not just hoped for (see BLOCKED in "done").
+import socket as _socket  # noqa: E402
+
+BLOCKED: list[str] = []
+_LOCAL = ("127.", "::1", "localhost", "0.0.0.0")
+
+
+def _is_local(addr) -> bool:
+    host = addr[0] if isinstance(addr, tuple) else str(addr)
+    return isinstance(host, str) and host.startswith(_LOCAL)
+
+
+def _guard_connect(original):
+    def connect(self, addr, *a, **k):
+        if self.family in (_socket.AF_INET, _socket.AF_INET6) and not _is_local(addr):
+            BLOCKED.append(str(addr))
+            print(f"[worker] blocked a network connection to {addr}", flush=True)
+            raise OSError("E.Mesh blocks internet access while generating")
+        return original(self, addr, *a, **k)
+    return connect
+
+
+def _guard_getaddrinfo(original):
+    def getaddrinfo(host, *a, **k):
+        if host is not None and not _is_local((str(host),)) and host not in ("", None):
+            BLOCKED.append(f"dns:{host}")
+            print(f"[worker] blocked a name lookup for {host}", flush=True)
+            raise _socket.gaierror("E.Mesh blocks internet access while generating")
+        return original(host, *a, **k)
+    return getaddrinfo
+
+
+if os.environ.get("EMESH_ALLOW_NETWORK") != "1":
+    _socket.socket.connect = _guard_connect(_socket.socket.connect)
+    _socket.socket.connect_ex = _guard_connect(_socket.socket.connect_ex)
+    _socket.getaddrinfo = _guard_getaddrinfo(_socket.getaddrinfo)
+
 QUALITY = {
     # pipeline type, sampler steps (sparse structure, shape, texture)
     "fast": ("512", 8, 8, 8),
@@ -219,7 +258,8 @@ class Engine:
         torch.cuda.empty_cache()
         torch.cuda.synchronize()
         return {"event": "done", "glb": glb_path, "seconds": round(time.time() - t0, 1),
-                "peak_vram_mb": int(torch.cuda.max_memory_allocated() / 2**20)}
+                "peak_vram_mb": int(torch.cuda.max_memory_allocated() / 2**20),
+                "network_blocked": list(BLOCKED), "offline": os.environ.get("HF_HUB_OFFLINE") == "1"}
 
 
 def main() -> None:

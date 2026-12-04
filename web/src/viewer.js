@@ -15,22 +15,23 @@ export class Viewer {
     this.clips = []
     this.action = null
     this.skeletonHelper = null
-    this.clock = new THREE.Clock()
+    this.timer = new THREE.Timer()
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.outputColorSpace = THREE.SRGBColorSpace
-    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMapping = THREE.NeutralToneMapping // keeps the model's own colours (Khronos PBR Neutral)
     renderer.toneMappingExposure = 1.0
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    container.appendChild(renderer.domElement)
+    renderer.shadowMap.type = THREE.PCFShadowMap
+    container.prepend(renderer.domElement) // under the toolbars and overlays
     renderer.domElement.className = 'viewer-canvas'
     this.renderer = renderer
 
     const scene = new THREE.Scene()
     const pmrem = new THREE.PMREMGenerator(renderer)
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    scene.environmentIntensity = 0.75
     this.scene = scene
 
     const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100)
@@ -45,7 +46,7 @@ export class Viewer {
     controls.maxDistance = 20
     this.controls = controls
 
-    const key = new THREE.DirectionalLight(0xffffff, 1.6)
+    const key = new THREE.DirectionalLight(0xffffff, 1.1)
     key.position.set(2, 4, 3)
     key.castShadow = true
     key.shadow.mapSize.set(1024, 1024)
@@ -54,7 +55,7 @@ export class Viewer {
     key.shadow.bias = -0.0005
     scene.add(key)
     this.key = key
-    scene.add(new THREE.HemisphereLight(0xdde6ff, 0x30281f, 0.4))
+    scene.add(new THREE.HemisphereLight(0xdde6ff, 0x30281f, 0.25))
 
     const ground = new THREE.Mesh(new THREE.CircleGeometry(3, 64), new THREE.ShadowMaterial({ opacity: 0.22 }))
     ground.rotation.x = -Math.PI / 2
@@ -85,7 +86,8 @@ export class Viewer {
   }
 
   _frame() {
-    const dt = this.clock.getDelta()
+    this.timer.update()
+    const dt = Math.min(this.timer.getDelta(), 0.1)
     if (this.mixer) this.mixer.update(dt)
     if (this.autoRotate && this.root) this.root.rotation.y += dt * 0.5
     this.controls.update()

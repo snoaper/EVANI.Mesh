@@ -1,0 +1,158 @@
+# E.Mesh
+
+A self-hosted picture-to-3D generator that runs on this PC's own graphics card. A picture goes in. A textured 3D model
+with PBR materials comes out, shows in a 3D viewer you can orbit, and downloads as **GLB**, **OBJ** (zipped with its
+material and textures) or **FBX**. Character models can then be **auto-rigged** and given preset animations
+(Idle, Walk, Wave, Jump), which export as an animated GLB or FBX.
+
+It opens as the **E.Mesh** tab inside Evani.App, or as a normal web page at <http://127.0.0.1:8931/app/>.
+Once the weights are downloaded, everything runs offline. No cloud service is used for 3D, rigging or animation.
+
+## Hardware and software you need
+
+| | Needed | Notes |
+|---|---|---|
+| Graphics card | NVIDIA, **8 GB** or more | Tested on an RTX 4060 Ti 8 GB. Turing (RTX 20xx) or newer. 16 GB or more turns on the high-detail cascade by default. |
+| Driver | NVIDIA driver with CUDA 12.8 support (570 or newer) | |
+| Memory | 32 GB RAM recommended | In low-memory mode the model's stages wait in system memory (about 10 GB) while one stage runs on the card. |
+| Disk | about 25 GB | Weights 16 GB, Python environment 9 GB, Blender 0.5 GB. |
+| System | Windows 10/11 64-bit, `git`, and `uv` (or the Python 3.11 launcher) | `uv` fetches Python 3.11 by itself. |
+| Internet | only for setup | |
+
+Setup checks the card and picks the model setting that fits (`backend/emesh/gpu.py`):
+
+| Card memory | What runs |
+|---|---|
+| under 7.5 GB | nothing: setup stops and says why |
+| 7.5–15.5 GB | TRELLIS.2-4B in low-memory mode (one stage on the card at a time), *Standard* quality by default |
+| 15.5 GB and up | TRELLIS.2-4B, *High* (1536 cascade) by default |
+
+## Setup (once)
+
+```bat
+emesh setup
+```
+
+This one command:
+
+- makes the Python 3.11 environment in `.venv`
+- checks the graphics card and writes the model choice to `emesh.local.json`
+- fetches the Windows build of TRELLIS.2 (pinned commit) into `vendor/trellis2`
+- installs PyTorch 2.8 (CUDA 12.8) and the pinned packages
+- downloads the weights into the weights folder
+- downloads portable Blender 4.5 LTS into `vendor/blender`
+- checks that everything loads
+
+Running it again only finishes what is missing.
+Options: `--check` (card check only), `--skip-weights`, `--skip-blender`, `--models-dir D:\somewhere`.
+
+**Where the weights go.** By default they go in the `models/` folder inside this project, which git ignores.
+To move them, set `EMESH_MODELS_DIR` or run `emesh setup --models-dir <folder>`; setup saves that in `emesh.local.json`.
+Other settings: `EMESH_OUTPUTS_DIR` (generated models and history, default `outputs/`), `EMESH_PORT` (default 8931),
+`EMESH_PROJECT_ROOTS` (folders holding Evani projects, default this folder's parent), and `EMESH_BLENDER`.
+
+## Start
+
+```bat
+emesh
+```
+
+Then open the **E.Mesh** tab in Evani.App, or go to <http://127.0.0.1:8931/app/>. The server listens on 127.0.0.1 only.
+`Ctrl+C` stops it. `emesh test` runs the quick tests.
+
+## Using it
+
+- **Picture:** on the web page, drop, paste or choose a picture. In the Evani tab, pick a picture already in the
+  project: Evani's own pictures in `generated-images/`, or any you put in an `inbox/` folder.
+  One object or character on a plain background works best.
+- **Text:** in the Evani tab, type a description and press *Make picture, then 3D*. Evani's image maker draws the picture
+  on your signed-in ChatGPT plan; the first time, Evani asks you once on a card. The picture then goes to the local
+  3D model like any other. No image model is downloaded or run locally.
+- **Settings:** Quality is *Fast* (512 pipeline, 8 steps), *Standard* (1024 cascade) or *High* (1536 cascade).
+  You can also set the texture size (1024, 2048 or 4096) and a seed for repeatable results.
+- **Queue:** jobs wait their turn. Only one job uses the graphics card at a time, and you can cancel a job.
+  History is kept between runs.
+- **Viewer:** drag to orbit, scroll to zoom, right-drag to pan. You can switch between Textured, Clay and Wireframe,
+  turn on Turntable, and use Fit view.
+- **Downloads:** GLB is always there. *Make OBJ* and *Make FBX* build those files on request, and the button then
+  becomes a download.
+- **Rig and animate:** fits a skeleton with game-standard bone names (Hips, Spine, LeftArm and so on) and skins the mesh.
+  It adds Idle, Walk, Wave and Jump clips, which you can play, pause and scrub in the viewer. You can then
+  download an *Animated GLB* or make an *Animated FBX*. It works on people and creatures standing upright with their
+  arms away from the body. Other models are refused with a plain reason.
+
+### How the Evani tab reaches the server
+
+Evani.App's custom tabs run sandboxed and **may not connect to a server on this computer**: localhost is refused
+for tab network access. They may read the open project's files and copy a project file into their own folder.
+So the tab and the server talk through files (`backend/emesh/tab_bridge.py`):
+
+- **Tab to server:** the tab copies the chosen picture into `<project>/.evani/tabs/emesh/requests/`. The file name
+  carries the request, for example `r123~gen~q=standard~s=1~t=2048~n=<name>.png`. Rig, export, cancel and delete
+  requests work the same way.
+- **Server to tab:** the server writes `<project>/.evani/tabs/emesh/status.json` (a heartbeat, the answers and the
+  models with their progress) and keeps the models in `<project>/.evani/tabs/emesh/models/<id>/`.
+  Files over 6 MB are also split into parts, because the tab reads up to 8 MB at a time.
+  That folder ignores itself in git.
+
+The server picks up projects under `EMESH_PROJECT_ROOTS`. Downloads from the tab go through Evani's own Save window,
+up to 24 MB per file. Bigger files stay in the project folder.
+
+## Models used and their licences
+
+| Part | What it does | Licence | Limits that matter if Evani offers this to customers |
+|---|---|---|---|
+| [TRELLIS.2-4B](https://huggingface.co/microsoft/TRELLIS.2-4B) (Microsoft) | Picture to 3D shape and PBR texture | MIT | None |
+| [TRELLIS-image-large](https://huggingface.co/microsoft/TRELLIS-image-large) sparse-structure decoder (Microsoft) | Part of the TRELLIS.2 pipeline | MIT | None |
+| [TRELLIS.2 Windows build](https://github.com/IgorAherne/TRELLIS.2-stableprojectorz) (StableProjectorz) | Windows wheels and low-memory mode | MIT | None |
+| nvdiffrast / nvdiffrec (NVIDIA, inside that build) | Rasterising and texture baking | NVIDIA Source Code License (non-commercial) | **Non-commercial use only.** A paid service needs NVIDIA's permission or a replacement. |
+| DINOv3 ViT-L (Meta), mirrored by the Windows build | Reads the picture for TRELLIS.2 | DINOv3 License | Meta's own licence: read its terms (attribution, acceptable use) before offering it to customers |
+| [RMBG-2.0](https://huggingface.co/briaai/RMBG-2.0) (BRIA), mirrored by the Windows build | Cuts the background out of the picture | CC BY-NC 4.0 | **Non-commercial use only.** Commercial use needs a BRIA licence or a swap to an MIT background remover such as BiRefNet. |
+| [RTMPose-m](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) (OpenMMLab) | Finds body joints for rigging (ONNX on the CPU) | Apache-2.0 | None |
+| [Blender 4.5 LTS](https://www.blender.org) | Rigging, skinning, animation, FBX; run headless as a separate program | GPL-3.0 | None for the files it makes. Shipping Blender itself means following the GPL. |
+| [three.js](https://threejs.org) | The 3D viewer | MIT | None |
+
+All of these allow local personal use.
+
+**Not used:** Hunyuan3D 2.x/2.1 (Tencent). It is strong, but its licence does not apply in the EU, UK or South Korea,
+so it can't be used from Denmark.
+
+**Why TRELLIS.2-4B:** it was the best-quality free, locally runnable picture-to-3D model at the time of building
+(December 2026). It makes real PBR materials (base colour, metallic, roughness), and its MIT licence has no regional
+limits. The Windows build's low-memory mode keeps one stage on the card at a time, so it fits an 8 GB card.
+
+## No internet while generating
+
+- The model worker runs with `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` and the weights folder as its only source.
+- It refuses every network connection or name lookup that would leave this computer. Each job records any blocked
+  attempt in its result (`network_blocked`, normally empty).
+- Blender runs with `--factory-startup`, which means no add-ons and no online access.
+- The pose finder runs from a local ONNX file.
+- The server binds to 127.0.0.1 and makes no outgoing calls.
+
+## Tests
+
+```bat
+emesh test                     :: quick tests, stand-in engine, no graphics card needed
+.venv\Scripts\python -m pytest -m gpu       :: real generation on the card, offline (needs the weights)
+.venv\Scripts\python -m pytest -m blender   :: rigging and FBX through Blender
+node tests/validate_glb.mjs <file.glb>      :: Khronos glTF validator
+```
+
+`tests/tab_harness/` runs the tab's own page with a stand-in Evani bridge. `tests/tab_harness/drive.mjs`
+then drives text prompt, picture, model, viewer, download and rig in a hidden, muted browser.
+
+## Layout
+
+```
+emesh.cmd             setup / start / test
+setup/setup.py        card check, environment, weights, Blender
+backend/emesh/        server.py (API + page), jobs.py (history + one-at-a-time queue), tab_bridge.py (the tab's mailbox),
+                      engines/ (TRELLIS.2 worker, stand-in), export.py (GLB checks, OBJ, FBX), rig/ (pose finder + rigging),
+                      blender/ (headless Blender scripts)
+web/                  the page (index.html, style.css, src/*.js -> dist/emesh.js via `npm run build`)
+tab/                  the Evani tab's page (`npm run build:tab`)
+tests/                quick tests, GPU and Blender tests, tab harness
+```
+
+Not in git: `.venv/`, `models/`, `vendor/`, `outputs/`, `inbox/` pictures and `emesh.local.json`.

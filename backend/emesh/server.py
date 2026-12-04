@@ -90,7 +90,8 @@ class App:
             m.files["prepared"] = "prepared.png"
         info = export.glb_info(glb)
         stats = export.mesh_stats(glb)
-        return {"seconds": result.get("seconds"), "peak_vram_mb": result.get("peak_vram_mb"), "glb": info, "mesh": stats}
+        return {"seconds": result.get("seconds"), "peak_vram_mb": result.get("peak_vram_mb"), "glb": info, "mesh": stats,
+                "offline": result.get("offline"), "network_blocked": result.get("network_blocked", [])}
 
     def task_rig(self, m: Model, opts: dict, progress) -> dict:
         from .rig import rig_model
@@ -247,6 +248,13 @@ def create_app(settings: config.Settings | None = None, engine: str | None = Non
         nice = f"{_slug(m.name)}-{name}"
         return FileResponse(p, filename=nice if download else None,
                             media_type="model/gltf-binary" if name.endswith(".glb") else None)
+
+    @api.middleware("http")
+    async def _no_stale_page(request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith(("/app", "/api")):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @api.exception_handler(HTTPException)
     async def _http_error(_, exc: HTTPException):

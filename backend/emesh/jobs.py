@@ -57,7 +57,7 @@ class Model:
 
 class JobStore:
     def __init__(self, root: Path):
-        self.root = Path(root)
+        self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.index_file = self.root / "index.json"
         self.models: dict[str, Model] = {}

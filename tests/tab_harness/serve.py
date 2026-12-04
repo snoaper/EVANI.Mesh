@@ -1,0 +1,118 @@
+"""Test harness for the E.Mesh tab: serves the tab's page with a stand-in Evani bridge (fake-evani.js) over a
+fake project folder, so the tab's file mailbox can be driven end to end in a hidden browser.
+
+python tests/tab_harness/serve.py <project folder> <port>
+
+Endpoints the stand-in bridge uses (each mirrors one evani.* call, with the same limits on paths):
+  GET  /proj/<path>?as=text|base64|dataUrl   evani.files.read
+  GET  /list?path=<folder>                   evani.files.list
+  POST /copy   {"from", "to"}                evani.files.copy (only into .evani/tabs/emesh/, never over a file)
+  POST /gen    {"prompt"}                    evani.images.generate (copies the test picture into generated-images/)
+"""
+from __future__ import annotations
+
+import base64
+import json
+import mimetypes
+import shutil
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+PROJECT = Path(sys.argv[1]).resolve()
+PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8941
+STATIC = {"/": HERE / "index.html", "/index.html": HERE / "index.html", "/fake-evani.js": HERE / "fake-evani.js",
+          "/emesh.js": REPO / "web" / "dist" / "emesh.js", "/style.css": REPO / "web" / "style.css"}
+GENERATED = []
+
+
+def inside(rel: str) -> Path:
+    p = (PROJECT / rel).resolve()
+    p.relative_to(PROJECT)
+    if any(part in (".git",) for part in p.parts):
+        raise ValueError("refused")
+    return p
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("content-type", ctype)
+        self.send_header("cache-control", "no-store")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path in STATIC:
+            f = STATIC[u.path]
+            return self.send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "text/plain")
+        try:
+            if u.path.startswith("/proj/"):
+                p = inside(unquote(u.path[6:]))
+                if not p.is_file():
+                    return self.send(404, {"error": "not found"})
+                as_ = parse_qs(u.query).get("as", ["text"])[0]
+                data = p.read_bytes()
+                out = {"path": unquote(u.path[6:]), "size": len(data), "mime": mimetypes.guess_type(p.name)[0]}
+                if as_ == "text":
+                    out["text"] = data.decode("utf-8")
+                elif as_ == "base64":
+                    if len(data) > 8 * 1024 * 1024:
+                        return self.send(413, {"error": "over 8 MB"})
+                    out["base64"] = base64.b64encode(data).decode()
+                else:
+                    out["dataUrl"] = f"data:{out['mime'] or 'application/octet-stream'};base64," + base64.b64encode(data).decode()
+                return self.send(200, out)
+            if u.path == "/list":
+                rel = parse_qs(u.query).get("path", [""])[0]
+                p = inside(rel)
+                if not p.is_dir():
+                    return self.send(404, {"error": "no folder"})
+                entries = [{"name": c.name, "type": "folder" if c.is_dir() else "file", "size": c.stat().st_size if c.is_file() else 0}
+                           for c in sorted(p.iterdir())]
+                return self.send(200, {"path": rel, "entries": entries})
+        except (ValueError, OSError) as e:
+            return self.send(400, {"error": str(e)})
+        self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+        try:
+            if u.path == "/copy":
+                to = body["to"]
+                if not to.startswith(".evani/tabs/emesh/") or ".." in to:
+                    return self.send(400, {"error": "copies go only into .evani/tabs/emesh/"})
+                src, dst = inside(body["from"]), inside(to)
+                if dst.exists():
+                    return self.send(409, {"error": "exists"})
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dst)
+                return self.send(200, {"path": to, "size": dst.stat().st_size})
+            if u.path == "/gen":
+                out = PROJECT / "generated-images"
+                out.mkdir(exist_ok=True)
+                name = f"img-{int(time.time() * 1000)}.png"
+                shutil.copyfile(REPO / "tests" / "data" / "figure.png", out / name)
+                GENERATED.append(body.get("prompt", ""))
+                (HERE.parent.parent / ".evani" / "tmp").mkdir(parents=True, exist_ok=True)
+                return self.send(200, {"path": f"generated-images/{name}", "size": (out / name).stat().st_size})
+        except (ValueError, OSError, KeyError) as e:
+            return self.send(400, {"error": str(e)})
+        self.send(404, {"error": "not found"})
+
+
+if __name__ == "__main__":
+    PROJECT.mkdir(parents=True, exist_ok=True)
+    print(f"tab harness on http://127.0.0.1:{PORT}/ for {PROJECT}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
