@@ -59,6 +59,16 @@ function ago(t) {
 
 const selected = () => S.models.find((m) => m.id === S.selectedId) || null
 const active = (m) => m && (m.state === 'queued' || m.state === 'running')
+// A readable name from a file name: 'SES-how-to-keep-apples' -> 'How to keep apples',
+// 'Screenshot 2026-12-04 135214' -> 'Screenshot, 4 Dec 2026'. The full name stays on hover.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+function niceName(raw) {
+  let n = String(raw || 'Model').replace(/\.(png|jpe?g|webp)$/i, '')
+  const shot = /^screenshot[ _-]*(\d{4})-(\d{2})-(\d{2})/i.exec(n)
+  if (shot) return `Screenshot, ${Number(shot[3])} ${MONTHS[Number(shot[2]) - 1] || ''} ${shot[1]}`.trim()
+  n = n.replace(/^[A-Z]{2,4}[-_ ]+(?=[a-z])/, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return n ? n.charAt(0).toUpperCase() + n.slice(1) : 'Model'
+}
 // Rigging said "not a standing character" (now a calm result; older jobs saved it as a failure).
 const rigRefused = (m) => !!(m && m.task === 'rig' &&
   ((m.result && m.result.rig && m.result.rig.refused) || (m.state === 'failed' && /standing character/i.test(m.error || ''))))
@@ -126,7 +136,7 @@ function renderHistory() {
       thumb(m).then((url) => { if (url) li.querySelector('img').src = url })
     }
     li.classList.toggle('on', m.id === S.selectedId)
-    li.querySelector('.n').textContent = m.name
+    li.querySelector('.n').textContent = niceName(m.name)
     li.querySelector('.n').title = m.name
     const s = li.querySelector('.s')
     let line = ''
@@ -333,6 +343,7 @@ function renderActions(m) {
 function setPending(p) {
   S.pending = p
   $('#go').disabled = !p || !S.online
+  goWords()
   $('#selected').hidden = !p
   if (p) {
     $('#selected-img').src = p.url || ''
@@ -436,6 +447,19 @@ async function go() {
   }
 }
 
+// While the card is busy a new picture joins the queue: say so on the button, and name the chosen picture.
+function goWords() {
+  const busy = !!(S.server && S.server.busy)
+  $('#go').textContent = busy ? 'Add to queue' : 'Make 3D model'
+  $('#go').title = busy ? 'A model is being made now; this one waits its turn' : ''
+  const strong = $('#drop').querySelector('strong')
+  if (!strong.dataset.base) strong.dataset.base = strong.textContent
+  const p = S.pending
+  const name = p ? (p.kind === 'file' ? p.file.name : p.pic.name) : ''
+  strong.textContent = name ? `Chosen: ${name}` : strong.dataset.base
+  strong.title = strong.textContent
+}
+
 async function promptGo() {
   const text = $('#prompt').value.trim()
   if (!text) {
@@ -489,6 +513,7 @@ async function refresh() {
   renderHistory()
   renderSelected()
   $('#go').disabled = !S.pending || !S.online
+  goWords()
 }
 
 function wire() {
