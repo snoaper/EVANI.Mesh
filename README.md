@@ -69,7 +69,8 @@ Options: `--check` (hardware check and model choice only), `--skip-weights`, `--
 **Where the weights go.** By default they go in the `models/` folder inside this project, which git ignores.
 To move them, set `EMESH_MODELS_DIR` or run `emesh setup --models-dir <folder>`; setup saves that in `emesh.local.json`.
 Other settings: `EMESH_OUTPUTS_DIR` (generated models and history, default `outputs/`), `EMESH_PORT` (default 8931),
-`EMESH_PROJECT_ROOTS` (folders holding Evani projects, default this folder's parent), and `EMESH_BLENDER`.
+`EMESH_PROJECT_ROOTS` (folders holding Evani projects, default this folder's parent), `EMESH_BLENDER`, and
+`EMESH_COLOUR_MATCH` (`0` keeps each texture exactly as the model baked it).
 
 ## Start
 
@@ -98,10 +99,19 @@ It doesn't start by itself after a restart of the PC: run `emesh` again. While i
   turn on Turntable, and use Fit view.
 - **Downloads:** GLB is always there. *Make OBJ* and *Make FBX* build those files on request, and the button then
   becomes a download.
+- **Colour match:** TRELLIS.2 sometimes bakes a texture much darker and more saturated than the picture (the robot
+  gardener's grey hands came out almost black). After each model, E.Mesh compares the colours of the model's front with
+  the picture. Only when the model is clearly and evenly darker does it lift the base colour texture back, with one
+  curve for all three channels (`backend/emesh/colour_match.py`). The job result records what it measured.
+  Models that already match are left as they are. Switch it off with `EMESH_COLOUR_MATCH=0`. To match a model made
+  before this step: `python -m emesh.colour_match <prepared.png> <model.glb> [<rigged.glb>]` (add `--dry-run` to only measure).
 - **Rig and animate:** fits a skeleton with game-standard bone names (Hips, Spine, LeftArm and so on) and skins the mesh.
   It adds Idle, Walk, Wave and Jump clips, which you can play, pause and scrub in the viewer. You can then
   download an *Animated GLB* or make an *Animated FBX*. It works on people and creatures standing upright with their
-  arms away from the body. Other models are refused with a plain reason.
+  arms away from the body. Other models are refused with a plain reason. The pose finder is trained on people. On a
+  cartoon or robot face it can bunch the eyes and ears around the mouth. Face points that don't look like a face are
+  not used, and the head is placed from the model's outline instead. The joints picture (`rig/joints.png`) shows them
+  as grey rings.
 
 ### How the Evani tab reaches the server
 
@@ -166,8 +176,9 @@ then drives text prompt, picture, model, viewer, download and rig in a hidden, m
 Its stand-in resource check can fake a PC (`?hw=low-vram`, `no-nvidia`, `low-ram`, `laptop`, `not-allowed`) to show the
 tab's hardware gate. `tests/test_hardware.py` checks the hardware rules with faked readings (pass, no NVIDIA card, low
 card memory, low RAM, low disk, Windows 10, old driver) and that setup stops before installing anything;
-`tests/hardware_gate.mjs` does the same for the tab's own check. `tools/shoot.mjs` and `tools/shoot-states.mjs` take
-the hidden, muted pictures used for review.
+`tests/hardware_gate.mjs` does the same for the tab's own check and its requirements table.
+`tests/test_colour_match.py` and `tests/test_rig_face.py` cover the colour match and the face check.
+`tools/shoot.mjs` and `tools/shoot-states.mjs` take the hidden, muted pictures used for review.
 
 ## Layout
 
