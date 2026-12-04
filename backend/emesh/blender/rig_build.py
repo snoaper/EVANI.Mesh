@@ -257,32 +257,36 @@ def weight_coverage(obj, names):
     return covered / max(1, len(obj.data.vertices))
 
 
-def distance_weights(obj, arm, names):
-    """Fallback skinning: each vertex follows its nearest bones (inverse distance to the bone segments)."""
+def distance_weights(obj, arm, names, only=None):
+    """Fallback skinning: each vertex follows its nearest bone, blending into the next ones only near joints
+    (falloff relative to the nearest bone, so a hand never pulls the clothes it hangs beside).
+    only: vertex indices to fill (the ones heat weighting missed); all when None."""
     V = verts_world(obj)
-    segs = []
-    for n in names:
+    idx = np.arange(len(V)) if only is None else np.asarray(only, dtype=np.int64)
+    if len(idx) == 0:
+        return
+    P = V[idx]
+    D = np.zeros((len(P), len(names)), dtype=np.float32)
+    for j, n in enumerate(names):
         b = arm.data.bones[n]
-        segs.append((np.array(b.head_local), np.array(b.tail_local)))
-    D = np.zeros((len(V), len(names)), dtype=np.float32)
-    for j, (a, b) in enumerate(segs):
-        ab = b - a
-        t = np.clip(((V - a) @ ab) / max(float(ab @ ab), 1e-9), 0, 1)
-        proj = a + t[:, None] * ab
-        D[:, j] = np.linalg.norm(V - proj, axis=1)
-    k = min(4, len(names))
-    nearest = np.argsort(D, axis=1)[:, :k]
+        a, c = np.array(b.head_local), np.array(b.tail_local)
+        ab = c - a
+        t = np.clip(((P - a) @ ab) / max(float(ab @ ab), 1e-9), 0, 1)
+        D[:, j] = np.linalg.norm(P - (a + t[:, None] * ab), axis=1)
+    H = float(V[:, 2].max() - V[:, 2].min()) or 1.0
+    sigma = 0.012 * H
     for n in names:
         if n not in obj.vertex_groups:
             obj.vertex_groups.new(name=n)
     groups = [obj.vertex_groups[n] for n in names]
-    for i in range(len(V)):
-        ds = D[i, nearest[i]]
-        w = 1.0 / (ds ** 4 + 1e-12)
+    near = np.argsort(D, axis=1)[:, :3]
+    for row, vi in enumerate(idx):
+        ds = D[row, near[row]]
+        w = np.exp(-(ds - ds[0]) / sigma)
         w = w / w.sum()
-        for j, wj in zip(nearest[i], w):
-            if wj > 0.01:
-                groups[j].add([i], float(wj), "REPLACE")
+        for j, wj in zip(near[row], w):
+            if wj > 0.02:
+                groups[j].add([int(vi)], float(wj), "REPLACE")
 
 
 def skin(obj, arm, report):
@@ -292,37 +296,62 @@ def skin(obj, arm, report):
     proxy.data = obj.data.copy()
     proxy.name = "Proxy"
     bpy.context.scene.collection.objects.link(proxy)
+    # A clean, closed copy for heat weighting: generated meshes often have tiny gaps and folds that make
+    # Blender's heat solver give up. Voxel remesh closes them; the weights are copied back afterwards.
+    PV = verts_world(proxy)
+    H = float(PV[:, 2].max() - PV[:, 2].min()) or 1.0
+    bpy.context.view_layer.objects.active = proxy
+    rem = proxy.modifiers.new("remesh", "REMESH")
+    rem.mode = "VOXEL"
+    rem.voxel_size = H / 110
+    rem.adaptivity = 0.0
+    bpy.ops.object.modifier_apply(modifier=rem.name)
     faces = len(proxy.data.polygons)
     if faces > 24000:
         dec = proxy.modifiers.new("dec", "DECIMATE")
         dec.ratio = 24000 / faces
-        bpy.context.view_layer.objects.active = proxy
         bpy.ops.object.modifier_apply(modifier=dec.name)
-    # Weld nearby vertices so heat can spread across seams.
-    bm = bmesh.new()
-    bm.from_mesh(proxy.data)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
-    bm.to_mesh(proxy.data)
-    bm.free()
+    report["proxy_faces"] = len(proxy.data.polygons)
+    # Heat weighting gives up on small models: bind a copy scaled to about 4 units tall, then scale back.
+    S = 4.0 / H
+    tmp = arm.copy()
+    tmp.data = arm.data.copy()
+    bpy.context.scene.collection.objects.link(tmp)
+    proxy.data.transform(Matrix.Scale(S, 4))
     for o in bpy.context.scene.objects:
-        o.select_set(o in (proxy, arm))
-    bpy.context.view_layer.objects.active = arm
+        o.select_set(o == tmp)
+    bpy.context.view_layer.objects.active = tmp
+    tmp.scale = (S, S, S)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    for o in bpy.context.scene.objects:
+        o.select_set(o in (proxy, tmp))
+    bpy.context.view_layer.objects.active = tmp
     heat_ok = True
     try:
         bpy.ops.object.parent_set(type="ARMATURE_AUTO")
     except RuntimeError as e:
         print("rig_build: heat weights failed:", e)
         heat_ok = False
+    proxy.parent = None
+    for m in list(proxy.modifiers):
+        proxy.modifiers.remove(m)
+    proxy.data.transform(Matrix.Scale(1.0 / S, 4))
+    bpy.data.objects.remove(tmp, do_unlink=True)
     cover = weight_coverage(proxy, names) if heat_ok else 0.0
     report["heat_coverage"] = round(cover, 4)
-    if cover < 0.97:
+    if cover >= 0.6:
+        # Heat weights where they reached; the few vertices they missed follow their nearest bone.
+        bone_groups = {proxy.vertex_groups[n].index for n in names if n in proxy.vertex_groups}
+        missed = [v.index for v in proxy.data.vertices
+                  if not any(g.group in bone_groups and g.weight > 1e-4 for g in v.groups)]
+        distance_weights(proxy, arm, names, only=missed)
+        report["weights"] = "heat" if not missed else f"heat + nearest bone for {len(missed)} vertices"
+    else:
         print(f"rig_build: heat weights covered {cover:.1%}; using distance weights")
         for g in list(proxy.vertex_groups):
             proxy.vertex_groups.remove(g)
         distance_weights(proxy, arm, names)
         report["weights"] = "distance"
-    else:
-        report["weights"] = "heat"
     proxy.parent = None
     for m in list(proxy.modifiers):
         proxy.modifiers.remove(m)
