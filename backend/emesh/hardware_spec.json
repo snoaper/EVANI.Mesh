@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "about": "What a PC needs to run E.Mesh. The one place for these numbers: setup (before anything is installed), the server and the tab page all read this file.",
+  "measured": {
+    "on": "NVIDIA GeForce RTX 4060 Ti 8 GB, 64 GB RAM, Windows 11 Pro, December 2026",
+    "peak_vram_mb": 3208,
+    "peak_ram_mb": 25170,
+    "install_gb": 25.7,
+    "parts_gb": {"weights": 16.3, "python_environment": 8.4, "trellis_code_and_blender": 1.0},
+    "notes": "Peak graphics memory from the E.Mesh job results (Fast and Standard quality). Peak system memory is the 3D worker's private memory during a job: low-memory mode keeps the 4-billion-parameter model in RAM and moves one stage at a time onto the card."
+  },
+  "windows": {"min_build": 22000, "words": "Windows 11"},
+  "gpu": {"vendor": "NVIDIA", "min_vram_mb": 7500, "min_vram_words": "8 GB", "min_driver": "570.0", "min_driver_words": "an NVIDIA driver with CUDA 12.8 support (version 570 or newer)"},
+  "ram": {"min_total_mb": 30000, "words": "32 GB"},
+  "disk": {
+    "weights_gb": 18,
+    "environment_gb": 12,
+    "room_gb": 5,
+    "words": "about 35 GB free for a new install (18 GB model weights, 12 GB Python environment and tools, 5 GB room for the models you make)"
+  },
+  "tiers": [
+    {"min_vram_mb": 7500, "words": "8 to 15 GB", "quality_default": "standard", "low_vram": true,
+     "note": "TRELLIS.2-4B in low-memory mode (one stage on the card at a time); Standard by default, Fast and High can be picked"},
+    {"min_vram_mb": 15500, "words": "16 to 23 GB", "quality_default": "high", "low_vram": true,
+     "note": "TRELLIS.2-4B, high-detail cascade by default, still low-memory mode"},
+    {"min_vram_mb": 23000, "words": "24 GB and up", "quality_default": "high", "low_vram": false,
+     "note": "TRELLIS.2-4B, high-detail cascade, whole model kept on the card"}
+  ]
+}

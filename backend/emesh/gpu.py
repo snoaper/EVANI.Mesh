@@ -1,14 +1,19 @@
 """Graphics card check and model choice. Standard library only (setup uses it before packages exist)."""
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
-# TRELLIS.2-4B in its low-memory mode keeps one stage on the card at a time; with fp16 weights the
-# biggest stage needs about 6 GB. Cards from 8 GB run it; from 16 GB the higher-detail cascade is the default.
-MIN_VRAM_MB = 7_500
-HIGH_VRAM_MB = 15_500
+# The tiers live in hardware_spec.json (the one place for what E.Mesh needs; hardware.py checks the rest).
+# TRELLIS.2-4B in its low-memory mode keeps one stage on the card at a time: cards from 8 GB run it;
+# from 16 GB the higher-detail cascade is the default; from 24 GB the whole model stays on the card.
+_SPEC = json.loads(Path(__file__).with_name("hardware_spec.json").read_text(encoding="utf-8"))
+TIERS = sorted(_SPEC["tiers"], key=lambda t: t["min_vram_mb"])
+MIN_VRAM_MB = TIERS[0]["min_vram_mb"]
+HIGH_VRAM_MB = TIERS[1]["min_vram_mb"]
 
 
 @dataclass
@@ -64,20 +69,21 @@ def parse_nvidia_smi(text: str) -> list[GpuInfo]:
 
 
 def choose(cards: list[GpuInfo]) -> EngineChoice:
-    """The best image-to-3D model that fits the biggest NVIDIA card."""
+    """The best image-to-3D model setting that fits the biggest NVIDIA card (tiers from hardware_spec.json)."""
+    need = _SPEC["gpu"]["min_vram_words"]
     if not cards:
         return EngineChoice("none", "standard", True,
-                            "No NVIDIA graphics card found: E.Mesh needs one with at least 8 GB of memory.")
+                            f"No NVIDIA graphics card found: E.Mesh needs one with at least {need} of memory.")
     best = max(cards, key=lambda c: c.vram_total_mb)
     gb = best.vram_total_mb / 1024
-    if best.vram_total_mb < MIN_VRAM_MB:
+    tier = None
+    for t in TIERS:
+        if best.vram_total_mb >= t["min_vram_mb"]:
+            tier = t
+    if tier is None:
         return EngineChoice("none", "standard", True,
-                            f"{best.name} has {gb:.1f} GB; TRELLIS.2 needs at least 8 GB of graphics memory.")
-    if best.vram_total_mb < HIGH_VRAM_MB:
-        return EngineChoice("trellis2", "standard", True,
-                            f"{best.name} ({gb:.1f} GB): TRELLIS.2-4B in low-memory mode (one stage on the card at a time).")
-    return EngineChoice("trellis2", "high", best.vram_total_mb < 23_000,
-                        f"{best.name} ({gb:.1f} GB): TRELLIS.2-4B, high-detail cascade by default.")
+                            f"{best.name} has {gb:.1f} GB; TRELLIS.2 needs at least {need} of graphics memory.")
+    return EngineChoice("trellis2", tier["quality_default"], tier["low_vram"], f"{best.name} ({gb:.1f} GB): {tier['note']}.")
 
 
 def summary() -> dict:

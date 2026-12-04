@@ -1,6 +1,7 @@
 // Hidden, muted screenshots of the E.Mesh page (Chrome headless, its own profile, GPU on).
 //   node tools/shoot.mjs --url http://127.0.0.1:8932/app/ --out .evani/shots/ui --sizes 1280x800,700x900,2560x1300
 //        [--select <model id>] [--clip Walk --times 0.1,0.35,0.6,0.85] [--wait-model] [--mode clay]
+//        [--gate --name cant-low-vram]   (the tab's hardware gate: wait for its verdict instead of the server)
 // Writes <out>/<width>x<height>[-<clip>-<t>].png and prints a JSON summary (load time, frame time, stats).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,7 +40,11 @@ try {
     await page.setViewportSize({ width: w, height: h })
     const t0 = Date.now()
     await page.goto(url, { waitUntil: 'load' })
-    await page.waitForFunction(() => window.__emesh && window.__emesh.state.online, null, { timeout: 30000 }).catch(() => {})
+    if (args.gate) {
+      await page.waitForFunction(() => window.__emesh && window.__emesh.gate, null, { timeout: 30000 })
+    } else {
+      await page.waitForFunction(() => window.__emesh && window.__emesh.state.online, null, { timeout: 30000 }).catch(() => {})
+    }
     if (args.select) {
       await page.evaluate((id) => { window.__emesh.state.selectedId = id; window.__emesh.state.loadedKey = null }, args.select)
     }
@@ -55,8 +60,16 @@ try {
       const tick = () => (++n < 60 ? requestAnimationFrame(tick) : res((performance.now() - s) / 60))
       requestAnimationFrame(tick)
     }))
-    const info = await page.evaluate(() => ({ stats: window.__emesh.state.stats, overflowX: document.documentElement.scrollWidth > window.innerWidth }))
-    const base = `${w}x${h}`
+    const info = await page.evaluate(() => {
+      const gate = document.getElementById('gate')
+      return {
+        stats: window.__emesh.state.stats,
+        gate: window.__emesh.gate || null,
+        gateText: gate && !gate.hidden ? gate.innerText : null,
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
+      }
+    })
+    const base = `${w}x${h}${args.name ? '-' + args.name : ''}`
     if (args.clip) {
       await page.selectOption('#clip', args.clip)
       await page.click('#play') // pause, then scrub to fixed times

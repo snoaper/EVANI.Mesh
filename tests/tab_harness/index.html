@@ -8,6 +8,19 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="gate" id="gate" hidden>
+  <div class="gate-box" role="status">
+    <div class="brand"><span class="logo" aria-hidden="true">&#9650;</span> E.Mesh</div>
+    <h1 id="gate-title">Checking this PC&hellip;</h1>
+    <p id="gate-text">E.Mesh makes 3D models on this PC&rsquo;s own graphics card, so it first checks the card and memory.</p>
+    <ul class="gate-problems" id="gate-problems"></ul>
+    <div class="gate-needs" id="gate-needs-box" hidden>
+      <div class="lbl">What E.Mesh needs</div>
+      <ul id="gate-needs"></ul>
+    </div>
+    <button class="btn" id="gate-again" hidden>Check again</button>
+  </div>
+</div>
 <div class="app" id="app">
   <header class="top">
     <div class="brand"><span class="logo" aria-hidden="true">&#9650;</span> E.Mesh <span class="sub">picture to 3D, on this PC</span></div>
@@ -108,6 +121,7 @@
         <button class="btn accent" id="rig" disabled>Rig and animate</button>
         <button class="btn" data-dl="rigged" disabled>Animated GLB</button>
         <button class="btn" data-dl="rigfbx" disabled>Animated FBX</button>
+        <span class="rig-note" id="rig-note" hidden>Not a character, so it can’t be rigged</span>
       </div>
       <div class="msg" id="msg" role="status"></div>
     </div>

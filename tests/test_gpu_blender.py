@@ -108,3 +108,35 @@ def test_rig_refuses_a_box(tmp_path):
         rig_model(s, m, {}, lambda p, st: None)
     assert "rigged" not in m.files
     time.sleep(0)
+
+
+@pytest.mark.blender
+def test_box_is_not_a_character_and_rigging_it_ends_calmly(tmp_path):
+    """The check after making a model marks a box as not a character (the page greys out Rig), and a rig asked
+    for anyway ends as 'done' with a refusal, not as a red failure."""
+    import trimesh
+
+    from emesh.jobs import TaskQueue
+    from emesh.server import App
+
+    s = _settings(tmp_path)
+    if not s.blender.exists():
+        pytest.skip("Blender not installed")
+    s.outputs_dir = tmp_path / "outputs"
+    app = App(s, "mock")
+    m = app.store.new_model("box", {})
+    trimesh.creation.box(extents=(1, 1, 1)).export(m.path / "model.glb")
+    m.files["glb"] = "model.glb"
+    app.check_character(m)
+    assert m.result["character"]["standing"] is False
+    assert "can't be rigged" in m.result["character"]["reason"]
+
+    mannequin = app.store.new_model("mannequin", {})
+    shutil.copyfile(DATA / "mannequin.glb", mannequin.path / "model.glb")
+    mannequin.files["glb"] = "model.glb"
+    app.check_character(mannequin)
+    assert mannequin.result["character"]["standing"] is True
+
+    assert isinstance(app.queue, TaskQueue)
+    r = app.task_rig(m, {}, lambda p, st: None)
+    assert r == {"refused": m.result["character"]["reason"]} and "rigged" not in m.files

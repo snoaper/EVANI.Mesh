@@ -10,22 +10,41 @@ Once the weights are downloaded, everything runs offline. No cloud service is us
 
 ## Hardware and software you need
 
-| | Needed | Notes |
+E.Mesh is only offered on a PC that can run it. The numbers live in one file,
+[`backend/emesh/hardware_spec.json`](backend/emesh/hardware_spec.json), and are measured on the PC it was built on
+(RTX 4060 Ti 8 GB, 64 GB RAM, Windows 11): a job peaked at 3.2 GB of graphics memory and 24.6 GB of system memory,
+and a full install takes 25.7 GB.
+
+| | Needed | Why |
 |---|---|---|
-| Graphics card | NVIDIA, **8 GB** or more | Tested on an RTX 4060 Ti 8 GB. Turing (RTX 20xx) or newer. 16 GB or more turns on the high-detail cascade by default. |
-| Driver | NVIDIA driver with CUDA 12.8 support (570 or newer) | |
-| Memory | 32 GB RAM recommended | In low-memory mode the model's stages wait in system memory (about 10 GB) while one stage runs on the card. |
-| Disk | about 25 GB | Weights 16 GB, Python environment 9 GB, Blender 0.5 GB. |
-| System | Windows 10/11 64-bit, `git`, and `uv` (or the Python 3.11 launcher) | `uv` fetches Python 3.11 by itself. |
+| Graphics card | NVIDIA, **8 GB** or more | The 3D model runs on CUDA. Tested on an RTX 4060 Ti 8 GB. |
+| Driver | NVIDIA driver with CUDA 12.8 support (version 570 or newer) | PyTorch 2.8 is built for CUDA 12.8. |
+| Memory | **32 GB** RAM or more | Low-memory mode keeps the 4-billion-parameter model in system memory (24.6 GB measured) and moves one stage at a time onto the card. |
+| Disk | about **35 GB** free for a new install | Weights 16.3 GB (18 GB asked), Python environment 8.4 GB plus TRELLIS code and Blender 1 GB (12 GB asked), 5 GB room for the models you make. Parts already installed don't count again. |
+| System | **Windows 11** 64-bit, `git`, and `uv` (or the Python 3.11 launcher) | The only system it was tested on. `uv` fetches Python 3.11 by itself. |
 | Internet | only for setup | |
 
-Setup checks the card and picks the model setting that fits (`backend/emesh/gpu.py`):
+What each card size gets (the `tiers` in the spec; `backend/emesh/gpu.py` reads them):
 
 | Card memory | What runs |
 |---|---|
-| under 7.5 GB | nothing: setup stops and says why |
-| 7.5–15.5 GB | TRELLIS.2-4B in low-memory mode (one stage on the card at a time), *Standard* quality by default |
-| 15.5 GB and up | TRELLIS.2-4B, *High* (1536 cascade) by default |
+| under 8 GB | nothing: E.Mesh is not set up, started or offered |
+| 8 to 15 GB | TRELLIS.2-4B in low-memory mode (one stage on the card at a time), *Standard* quality by default; Fast and High can be picked |
+| 16 to 23 GB | TRELLIS.2-4B, *High* (1536 cascade) by default, still low-memory mode |
+| 24 GB and up | TRELLIS.2-4B, *High* by default, the whole model kept on the card |
+
+**Where the check runs.**
+
+- `emesh setup` checks first, before it makes the Python environment. With no NVIDIA driver at all it stops at once.
+  Otherwise it runs `setup/hwcheck.py` with any Python the PC already has. On a PC that falls short it prints
+  *"This PC can't run E.Mesh. It needs: …"* with each missing thing, installs and downloads nothing, and exits with code 3.
+  `python setup/hwcheck.py --json` shows the reading and the verdict.
+- `emesh` (the server) checks again at start and doesn't start on a PC that falls short.
+- The **E.Mesh tab** checks before it shows anything. It reads this PC's graphics card, card memory and RAM through
+  Evani's `resource_check` tool (the tab asks for it once), and also uses the server's own check while the server runs.
+  When either finds a shortfall, the tab shows only a *"This PC can't run E.Mesh"* panel with what is missing.
+  Evani.App has no way yet to hide a custom tab by hardware, so the tab still appears in the tab bar.
+  Truly not offering it on such PCs needs an Evani.App change (a hardware requirement in the tab manifest).
 
 ## Setup (once)
 
@@ -35,6 +54,7 @@ emesh setup
 
 This one command:
 
+- checks this PC against `hardware_spec.json` first, and stops there (installing nothing) if it falls short
 - makes the Python 3.11 environment in `.venv`
 - checks the graphics card and writes the model choice to `emesh.local.json`
 - fetches the Windows build of TRELLIS.2 (pinned commit) into `vendor/trellis2`
@@ -44,7 +64,7 @@ This one command:
 - checks that everything loads
 
 Running it again only finishes what is missing.
-Options: `--check` (card check only), `--skip-weights`, `--skip-blender`, `--models-dir D:\somewhere`.
+Options: `--check` (hardware check and model choice only), `--skip-weights`, `--skip-blender`, `--models-dir D:\somewhere`.
 
 **Where the weights go.** By default they go in the `models/` folder inside this project, which git ignores.
 To move them, set `EMESH_MODELS_DIR` or run `emesh setup --models-dir <folder>`; setup saves that in `emesh.local.json`.
@@ -58,6 +78,8 @@ emesh
 ```
 
 Then open the **E.Mesh** tab in Evani.App, or go to <http://127.0.0.1:8931/app/>. The server listens on 127.0.0.1 only.
+It doesn't start by itself after a restart of the PC: run `emesh` again. While it is off, the tab's status line says
+*"E.Mesh server is not running: start it with "emesh" in the EVANI.Mesh folder"*.
 `Ctrl+C` stops it. `emesh test` runs the quick tests.
 
 ## Using it
@@ -141,6 +163,11 @@ node tests/validate_glb.mjs <file.glb>      :: Khronos glTF validator
 
 `tests/tab_harness/` runs the tab's own page with a stand-in Evani bridge. `tests/tab_harness/drive.mjs`
 then drives text prompt, picture, model, viewer, download and rig in a hidden, muted browser.
+Its stand-in resource check can fake a PC (`?hw=low-vram`, `no-nvidia`, `low-ram`, `laptop`, `not-allowed`) to show the
+tab's hardware gate. `tests/test_hardware.py` checks the hardware rules with faked readings (pass, no NVIDIA card, low
+card memory, low RAM, low disk, Windows 10, old driver) and that setup stops before installing anything;
+`tests/hardware_gate.mjs` does the same for the tab's own check. `tools/shoot.mjs` and `tools/shoot-states.mjs` take
+the hidden, muted pictures used for review.
 
 ## Layout
 

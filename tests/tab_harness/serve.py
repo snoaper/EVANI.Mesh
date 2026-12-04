@@ -59,8 +59,8 @@ class H(BaseHTTPRequestHandler):
         try:
             if u.path.startswith("/proj/"):
                 p = inside(unquote(u.path[6:]))
-                if not p.is_file():
-                    return self.send(404, {"error": "not found"})
+                if not p.is_file():  # Evani rejects the call; answered 200 so the browser logs no failed load
+                    return self.send(200, {"error": "not found", "missing": True})
                 as_ = parse_qs(u.query).get("as", ["text"])[0]
                 data = p.read_bytes()
                 out = {"path": unquote(u.path[6:]), "size": len(data), "mime": mimetypes.guess_type(p.name)[0]}
@@ -77,7 +77,7 @@ class H(BaseHTTPRequestHandler):
                 rel = parse_qs(u.query).get("path", [""])[0]
                 p = inside(rel)
                 if not p.is_dir():
-                    return self.send(404, {"error": "no folder"})
+                    return self.send(200, {"error": "no folder", "missing": True})
                 entries = [{"name": c.name, "type": "folder" if c.is_dir() else "file", "size": c.stat().st_size if c.is_file() else 0}
                            for c in sorted(p.iterdir())]
                 return self.send(200, {"path": rel, "entries": entries})

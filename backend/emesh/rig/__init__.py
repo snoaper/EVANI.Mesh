@@ -76,18 +76,30 @@ def draw_joints(front: Path, points_px: dict, out: Path) -> None:
     bg.convert("RGB").save(out)
 
 
-def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
+class NotACharacter(RuntimeError):
+    """The model isn't a standing character, so it isn't rigged: a calm outcome, not a failure."""
+
+
+REFUSAL = ("This doesn't look like a standing character, so it can't be rigged. "
+           "Rigging works on people and creatures standing upright with their arms away from the body.")
+
+
+def assess(settings: config.Settings, m, progress=None) -> dict:
+    """Is this a standing character? The front picture and joint search rigging itself uses, so the page can
+    grey out "Rig and animate" ahead of time and never disagree with what rigging would do.
+    Returns {"standing", "reason", "joints", "meta", "note", "front"}."""
     glb = (m.path / m.files["glb"]).resolve()
     work = (m.path / "rig").resolve()
     work.mkdir(exist_ok=True)
     log = settings.outputs_dir / "logs" / "blender.log"
     front, meta_path = work / "front.png", work / "front.json"
-
-    progress(0.05, "Picturing the model from the front")
+    if progress:
+        progress(0.05, "Picturing the model from the front")
     export.run_blender(settings.blender, "rig_render.py", ["--in", glb, "--out", front, "--meta", meta_path], log)
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
 
-    progress(0.25, "Finding the joints")
+    if progress:
+        progress(0.25, "Finding the joints")
     joints = {"source": "template", "points": {}}
     note = "no pose model installed"
     model = pose2d.find_model(settings.models_dir)
@@ -97,12 +109,23 @@ def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
         ok, note = plausible(world)
         if ok:
             joints = {"source": "pose", "points": world}
+    standing = True
     if joints["source"] != "pose":
         lo, hi = meta["bbox_min"], meta["bbox_max"]
         width, depth, height = hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]
-        if height < 1.3 * max(width, depth):
-            raise RuntimeError("This model doesn't look like a standing character, so it was not rigged. "
-                               "Rigging works on people and creatures standing upright with their arms away from the body.")
+        standing = height >= 1.3 * max(width, depth)
+    return {"standing": standing, "reason": None if standing else REFUSAL, "joints": joints, "meta": meta,
+            "note": note, "front": front}
+
+
+def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
+    work = (m.path / "rig").resolve()
+    log = settings.outputs_dir / "logs" / "blender.log"
+    glb = (m.path / m.files["glb"]).resolve()
+    a = assess(settings, m, progress)
+    if not a["standing"]:
+        raise NotACharacter(REFUSAL)
+    joints, meta, note, front = a["joints"], a["meta"], a["note"], a["front"]
     (work / "joints.json").write_text(json.dumps(joints, indent=1), encoding="utf-8")
 
     progress(0.4, "Fitting the skeleton, skin and animations")
@@ -125,5 +148,6 @@ def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
     m.files.pop("rigfbx", None)
     progress(1.0, "Rigged")
     return {"joints_from": report["source"], "repaired": report.get("repaired", []), "pose_note": note, "weights": report.get("weights"),
-            "coverage": report.get("coverage"), "clips": info["animations"], "joints": info["joints"],
+            "coverage": report.get("coverage"), "heat_coverage": report.get("heat_coverage"),
+            "clips": info["animations"], "joints": info["joints"],
             "bytes": info["bytes"]}

@@ -2,6 +2,7 @@
 import { Viewer } from './viewer.js'
 import { HttpTransport } from './transport-http.js'
 import { EvaniTransport } from './transport-evani.js'
+import { checkTab, needsList } from './hardware.js'
 
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => Array.from(document.querySelectorAll(s))
@@ -69,7 +70,7 @@ function taskWords(m) {
 function renderStatus() {
   const box = $('#status')
   const text = $('#status-text')
-  box.classList.remove('ok', 'busy', 'off')
+  box.classList.remove('ok', 'working', 'off')
   if (!S.online) {
     box.classList.add('off')
     text.textContent = inEvani
@@ -78,7 +79,8 @@ function renderStatus() {
   } else {
     const s = S.server || {}
     const card = s.gpu ? s.gpu.replace(/^NVIDIA\s+/i, '').replace(/GeForce\s+/i, '') : 'no graphics card'
-    box.classList.add(s.busy ? 'busy' : 'ok')
+    // 'working', not 'busy': .busy is the progress overlay over the viewer.
+    box.classList.add(s.busy ? 'working' : 'ok')
     text.textContent = `${s.busy ? 'Working' : 'Ready'} · ${s.model || s.engine} · ${card}${s.blender ? '' : ' · rigging needs setup'}`
   }
   text.title = text.textContent
@@ -230,6 +232,14 @@ async function renderSelected() {
         S.loading = false
       }
     }
+  } else if (viewer.root && !S.loading) {
+    // This one has no model (still making, cancelled or failed): don't leave the last model on show.
+    // (select() has already forgotten loadedKey, so ask the viewer what it holds.)
+    viewer.clear()
+    S.loadedKey = null
+    S.stats = null
+    renderAnim(null)
+    renderStats(m, null)
   }
   renderActions(m)
 }
@@ -282,9 +292,16 @@ function renderActions(m) {
     b.title = have ? `Download ${LABEL[kind]} (${fmtBytes(m.files[kind].size)})` : b.textContent
   }
   const rig = $('#rig')
-  rig.disabled = !ready || busy || !S.server || !S.server.blender
+  // Not a standing character (the server's check after making it, or a rigging that said so): grey out, calm note.
+  const ch = m && m.result && m.result.character
+  const notCharacter = !!(ready && ch && ch.standing === false && !m.files.rigged)
+  rig.disabled = !ready || busy || !S.server || !S.server.blender || notCharacter
   rig.textContent = busy && m.task === 'rig' ? `Rigging… ${Math.round(m.progress * 100)}%` : m && m.files.rigged ? 'Rig again' : 'Rig and animate'
-  rig.title = S.server && !S.server.blender ? 'Rigging needs Blender: run "emesh setup"' : 'Adds a skeleton and preset animations (for characters)'
+  rig.title = notCharacter ? ch.reason || 'Not a standing character, so it can’t be rigged.'
+    : S.server && !S.server.blender ? 'Rigging needs Blender: run "emesh setup"' : 'Adds a skeleton and preset animations (for characters)'
+  const note = $('#rig-note')
+  note.hidden = !notCharacter || busy
+  note.title = notCharacter ? rig.title : ''
   if (m && m.state === 'failed' && m.has_model && m.error) msg(`${m.task === 'rig' ? 'Rigging' : 'Export'} failed: ${m.error}`, true)
 }
 
@@ -561,9 +578,45 @@ function wire() {
   }
 }
 
-async function start() {
+// In Evani, E.Mesh is only offered on a PC that can run it: until the check passes, the tab shows the gate.
+async function hardwareGate() {
+  $('#app').hidden = true
+  $('#gate').hidden = false
+  $('#gate-again').hidden = true
+  $('#gate-title').textContent = 'Checking this PC…'
+  $('#gate-problems').replaceChildren()
+  const v = await checkTab(T.status, (name, args) => window.evani.callTool(name, args))
+  window.__emesh = { state: S, gate: v } // for headless checks
+  if (v.state === 'ok') {
+    $('#gate').hidden = true
+    $('#app').hidden = false
+    return true
+  }
+  $('#gate-needs').replaceChildren(...needsList().map((n) => Object.assign(document.createElement('li'), { textContent: n })))
+  $('#gate-needs-box').hidden = false
+  if (v.state === 'cant') {
+    $('#gate-title').textContent = 'This PC can’t run E.Mesh'
+    $('#gate-text').textContent = 'E.Mesh makes 3D models on this PC’s own graphics card. This PC is missing:'
+    $('#gate-problems').replaceChildren(...v.problems.map((p) => Object.assign(document.createElement('li'), { textContent: p.charAt(0).toUpperCase() + p.slice(1) })))
+  } else {
+    $('#gate-title').textContent = 'E.Mesh needs to check this PC first'
+    $('#gate-text').textContent = v.code === -32002 || v.code === -32001
+      ? 'Allow this tab to “see how busy this computer is” in Evani.App (Settings › Tabs › E.Mesh). E.Mesh reads the graphics card and memory from it and only opens on a PC that can run it.'
+      : 'The hardware check did not answer, so E.Mesh stays closed for now.'
+    $('#gate-again').hidden = false
+  }
+  return false
+}
+
+async function openApp() {
   viewer = new Viewer($('#viewer'), {})
-  window.__emesh = { viewer, state: S, transport: T } // for headless checks
+  window.__emesh = { ...(window.__emesh || {}), viewer, state: S, transport: T } // for headless checks
+  await refresh()
+  loadPictures()
+  setInterval(refresh, 1500)
+}
+
+async function start() {
   wire()
   if (inEvani) {
     try {
@@ -578,9 +631,15 @@ async function start() {
   try {
     await T.init()
   } catch (e) { /* shown by the status pill */ }
-  await refresh()
-  loadPictures()
-  setInterval(refresh, 1500)
+  // The local page is served by the E.Mesh server, which only starts on a PC that passed the same check.
+  if (inEvani && !(await hardwareGate())) {
+    $('#gate-again').onclick = async () => {
+      try { await T.init() } catch (e) { /* the gate says what it can */ }
+      if (await hardwareGate()) openApp()
+    }
+    return
+  }
+  await openApp()
 }
 
 start()

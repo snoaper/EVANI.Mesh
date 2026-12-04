@@ -25,7 +25,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "backend"))
 
-from emesh import config, gpu  # noqa: E402
+from emesh import config, gpu, hardware  # noqa: E402
+
+CANT_RUN = 3  # exit code when the PC falls short of hardware_spec.json (nothing installed)
 
 TORCH_INDEX = "https://download.pytorch.org/whl/cu128"
 TORCH_PACKAGES = ["torch==2.8.0+cu128", "torchvision==0.23.0+cu128", "torchaudio==2.8.0+cu128"]
@@ -281,6 +283,12 @@ def main() -> None:
     ap.add_argument("--skip-blender", action="store_true")
     ap.add_argument("--models-dir", help="folder for the model weights (saved in emesh.local.json)")
     args = ap.parse_args()
+
+    # First of all: can this PC run E.Mesh at all? If not, stop before writing, installing or downloading anything.
+    verdict = hardware.check(hardware.read(Path(args.models_dir) if args.models_dir else config.load().models_dir))
+    say(verdict.message())
+    if not verdict.ok:
+        sys.exit(CANT_RUN)
 
     if args.models_dir:
         config.write_local({"models_dir": str(Path(args.models_dir).resolve())})

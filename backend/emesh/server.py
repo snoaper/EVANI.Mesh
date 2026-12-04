@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import sys
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -17,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, config, export, gpu
+from . import __version__, config, export, gpu, hardware
 from .engines import make as make_engine
 from .jobs import JobStore, Model, TaskQueue
 from .tab_bridge import IMAGE_EXT, TabBridge
@@ -54,6 +55,7 @@ class App:
         }, cancel_hooks={"generate": self.engine.cancel})
         self.bridge = TabBridge(self.store, self.queue, settings.project_roots, self.info)
         self._gpu_cache = (0.0, {})
+        self._hardware: dict | None = None
 
     # ---------------------------------------------------------------- info
     def gpu_info(self) -> dict:
@@ -62,6 +64,14 @@ class App:
             info = gpu.summary()
             self._gpu_cache = (time.time(), info)
         return info
+
+    def hardware(self) -> dict:
+        """The hardware verdict (hardware_spec.json), worked out once: the tab page shows it."""
+        if self._hardware is None:
+            v = hardware.check_this_pc(self.settings.models_dir)
+            self._hardware = {"ok": v.ok, "problems": v.problems, "card": v.card,
+                              "tier": v.tier["words"] if v.tier else None, "summary": v.summary}
+        return self._hardware
 
     def info(self) -> dict:
         g = self.gpu_info()
@@ -78,6 +88,7 @@ class App:
             "busy": self.queue.busy(),
             "queued": self.queue.q.qsize(),
             "quality_default": self.settings.quality_default,
+            "hardware": self.hardware(),
             "url": f"http://127.0.0.1:{self.settings.port}/",
         }
 
@@ -90,12 +101,42 @@ class App:
             m.files["prepared"] = "prepared.png"
         info = export.glb_info(glb)
         stats = export.mesh_stats(glb)
+        progress(0.995, "Checking whether it is a character")
+        self.check_character(m)
         return {"seconds": result.get("seconds"), "peak_vram_mb": result.get("peak_vram_mb"), "glb": info, "mesh": stats,
                 "offline": result.get("offline"), "network_blocked": result.get("network_blocked", [])}
 
     def task_rig(self, m: Model, opts: dict, progress) -> dict:
-        from .rig import rig_model
-        return rig_model(self.settings, m, opts, progress)
+        from .rig import NotACharacter, rig_model
+        try:
+            result = rig_model(self.settings, m, opts, progress)
+        except NotACharacter as e:  # not a failure: the page shows a calm note and greys the button out
+            m.result["character"] = {"standing": False, "reason": str(e)}
+            return {"refused": str(e)}
+        m.result["character"] = {"standing": True, "reason": None}
+        return result
+
+    def check_character(self, m: Model) -> None:
+        """Is the model a standing character? Saved as result.character, so the page can grey out
+        "Rig and animate" for things rigging would refuse (a crate, a plate of food). On the CPU, about 10-20 s.
+        Without Blender or on any error it says nothing, and the button stays as it was."""
+        if not self.settings.blender.exists() or not m.files.get("glb"):
+            return
+        try:
+            from .rig import assess
+            a = assess(self.settings, m)
+            m.result["character"] = {"standing": a["standing"], "reason": a["reason"]}
+        except Exception as e:  # noqa: BLE001
+            print(f"E.Mesh: character check skipped for {m.id}: {e}", flush=True)
+
+    def backfill_characters(self) -> None:
+        """Models made before the character check get it once, one at a time, in the background."""
+        for m in list(self.store.list()):
+            settled = m.state in ("done", "failed", "cancelled") and self.queue.current is None
+            if settled and m.files.get("glb") and not m.files.get("rigged") and "character" not in m.result:
+                self.check_character(m)
+                if "character" in m.result:
+                    self.store.save(m)
 
     def task_export(self, m: Model, opts: dict, progress) -> dict:
         fmt = opts.get("format", "fbx")
@@ -299,10 +340,17 @@ def main() -> None:
     settings = config.load()
     if args.port:
         settings.port = args.port
+    if args.engine != "mock":
+        verdict = hardware.check_this_pc(settings.models_dir)
+        if not verdict.ok:  # E.Mesh is only offered on PCs that can run it (hardware_spec.json)
+            print(verdict.message().replace("Nothing was installed or downloaded.", "The server was not started."), flush=True)
+            sys.exit(3)
     if (settings.engine == "none" or not config.read_local().get("setup_done")) and args.engine != "mock":
         print("E.Mesh: setup has not finished on this PC; run 'emesh setup' first (or --engine mock to try the page).")
     import uvicorn
     app = create_app(settings, args.engine, bridge=not args.no_bridge)
+    if args.engine != "mock":
+        threading.Thread(target=app.state.emesh.backfill_characters, name="emesh-character-check", daemon=True).start()
     print(f"E.Mesh is running: http://127.0.0.1:{settings.port}/  (press Ctrl+C to stop)", flush=True)
     threading.current_thread().name = "emesh-main"
     uvicorn.run(app, host="127.0.0.1", port=settings.port, log_level="warning")
