@@ -146,6 +146,11 @@ def draw_joints(front: Path, points_px: dict, out: Path, unused: dict | None = N
              ("left_knee", "left_ankle"), ("right_hip", "right_knee"), ("right_knee", "right_ankle")]
     for a, b in bones:
         d.line([tuple(points_px[a][:2]), tuple(points_px[b][:2])], fill=(90, 209, 168, 255), width=3)
+    # Neck and head: from between the shoulders up to the head point (the rig's Neck and Head bones).
+    if all(k in points_px for k in ("left_shoulder", "right_shoulder", "nose")):
+        nx = (points_px["left_shoulder"][0] + points_px["right_shoulder"][0]) / 2
+        ny = (points_px["left_shoulder"][1] + points_px["right_shoulder"][1]) / 2
+        d.line([(nx, ny), tuple(points_px["nose"][:2])], fill=(90, 209, 168, 255), width=3)
     for name, (x, y, _s) in (unused or {}).items():
         d.ellipse([x - 5, y - 5, x + 5, y + 5], outline=GREY + (255,), width=2)
     unsure = False

@@ -103,7 +103,7 @@ class JobStore:
         mid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
         folder = (base_dir or self.root) / mid
         folder.mkdir(parents=True, exist_ok=True)
-        m = Model(id=mid, name=name[:80] or "Untitled", dir=str(folder), source=source,
+        m = Model(id=mid, name=short_name(name) or "Untitled", dir=str(folder), source=source,
                   input="input" + input_ext, settings=settings, request=request)
         with self.lock:
             self.models[mid] = m
@@ -213,6 +213,18 @@ class TaskQueue:
                 self.cancelled.discard(mid)
                 self.current = None
                 self.store.save(m)
+
+
+def short_name(text: str, limit: int = 80) -> str:
+    """A model name of at most `limit` characters: a longer one is cut at a word boundary and ends with "…"."""
+    text = " ".join(str(text or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1]
+    at = max(cut.rfind(" "), cut.rfind("-"), cut.rfind("_"))
+    if at > len(cut) * 0.6:
+        cut = cut[:at]
+    return cut.rstrip(" -_") + "…"
 
 
 def _plain_error(e: Exception) -> str:

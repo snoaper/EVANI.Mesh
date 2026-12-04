@@ -2,6 +2,8 @@
 //   node tools/shoot.mjs --url http://127.0.0.1:8932/app/ --out .evani/shots/ui --sizes 1280x800,700x900,2560x1300
 //        [--select <model id>] [--clip Walk --times 0.1,0.35,0.6,0.85] [--wait-model] [--mode clay]
 //        [--gate --name cant-low-vram]   (the tab's hardware gate: wait for its verdict instead of the server)
+//        [--view 0.02,1,-0.02[,0.8]]     (camera direction towards the camera, and optionally a distance factor)
+//        [--text "words" --text-pic <url>] (the Text tab with its words and the picture Evani drew from them)
 // Writes <out>/<width>x<height>[-<clip>-<t>].png and prints a JSON summary (load time, frame time, stats).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -49,10 +51,37 @@ try {
       await page.evaluate((id) => { window.__emesh.state.selectedId = id; window.__emesh.state.loadedKey = null }, args.select)
     }
     if (args['wait-model'] || args.select) {
-      await page.waitForFunction(() => window.__emesh.state.loadedKey, null, { timeout: 120000 })
+      // The selected model, not whichever one the page was loading first (that one would reset the camera later).
+      await page.waitForFunction((id) => {
+        const k = window.__emesh.state.loadedKey
+        return k && (!id || k.startsWith(`${id}:`)) && !window.__emesh.state.loading
+      }, args.select || '', { timeout: 120000 })
     }
     const loadMs = Date.now() - t0
     if (args.mode) await page.click(`#mode [data-m="${args.mode}"]`)
+    if (args.text) {
+      // The Text tab after the words went through Evani's image maker: the words, the picture it drew
+      // (--text-pic, a URL) and the model made from it (--select).
+      await page.click('.create > .seg .seg-btn[data-src="text"]')
+      await page.fill('#prompt', args.text)
+      if (args['text-pic']) {
+        await page.evaluate((u) => { document.querySelector('#prompt-pic').hidden = false; document.querySelector('#prompt-img').src = u }, args['text-pic'])
+        await page.waitForFunction(() => document.querySelector('#prompt-img').complete, null, { timeout: 15000 })
+      }
+      await page.evaluate(() => document.activeElement && document.activeElement.blur())
+    }
+    if (args.view) {
+      // Look from a fixed direction (x,y,z towards the camera), at the framing's own distance: "0,1,0.02" is top-down.
+      await page.evaluate((d) => {
+        const v = window.__emesh.viewer
+        const [x, y, z] = d.split(',').map(Number)
+        const n = Math.hypot(x, y, z) || 1
+        const t = v.controls.target
+        const dist = v.camera.position.distanceTo(t) * Number(d.split(',')[3] || 1)
+        v.camera.position.set(t.x + (x / n) * dist, t.y + (y / n) * dist, t.z + (z / n) * dist)
+        v.controls.update()
+      }, args.view)
+    }
     await page.waitForTimeout(600)
     const frameMs = await page.evaluate(() => new Promise((res) => {
       let n = 0

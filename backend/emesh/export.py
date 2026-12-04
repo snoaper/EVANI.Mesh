@@ -52,6 +52,19 @@ def mesh_stats(path: str | Path) -> dict:
             "extents": [round(float(x), 4) for x in scene.extents]}
 
 
+def _emissive_png(glb: str | Path) -> bytes | None:
+    """The GLB's emissive image, if it has one."""
+    from .colour_match import _read_glb, _view
+    doc, binary = _read_glb(Path(glb))
+    for mat in doc.get("materials", []):
+        et = mat.get("emissiveTexture")
+        if et is not None:
+            img = doc["images"][doc["textures"][et["index"]]["source"]]
+            if "bufferView" in img:
+                return _view(doc, binary, img["bufferView"])
+    return None
+
+
 def glb_to_obj_zip(glb: str | Path, out_zip: str | Path, base_name: str = "model") -> Path:
     import trimesh
     from trimesh.exchange.obj import export_obj
@@ -60,6 +73,13 @@ def glb_to_obj_zip(glb: str | Path, out_zip: str | Path, base_name: str = "model
     meshes = list(scene.dump()) if hasattr(scene, "dump") else [scene]
     mesh = meshes[0] if len(meshes) == 1 else trimesh.util.concatenate(meshes)
     obj_text, assets = export_obj(mesh, include_texture=True, return_texture=True, mtl_name=f"{base_name}.mtl")
+    glow = _emissive_png(glb)
+    if glow:  # the picture's lit parts (projection.py): an emissive map, as map_Ke
+        assets = dict(assets)
+        assets["emissive.png"] = glow
+        for name in [n for n in assets if n.endswith(".mtl")]:
+            text = assets[name].decode("utf-8") if isinstance(assets[name], bytes) else str(assets[name])
+            assets[name] = (text.rstrip("\n") + "\nKe 1.000000 1.000000 1.000000\nmap_Ke emissive.png\n").encode("utf-8")
     out_zip = Path(out_zip)
     with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(f"{base_name}.obj", obj_text)

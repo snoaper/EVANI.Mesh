@@ -99,18 +99,42 @@ class App:
         m.files["glb"] = glb.name
         if (m.path / "prepared.png").exists():
             m.files["prepared"] = "prepared.png"
-        colours = {"applied": False, "reason": "switched off (EMESH_COLOUR_MATCH=0)"}
-        if self.settings.colour_match:
-            progress(0.99, "Matching colours to the picture")
-            from . import colour_match
-            colours = colour_match.match(m.path / "prepared.png", [glb])
+        surface = {"applied": False, "reason": "switched off (EMESH_COLOUR_MATCH=0)"}
+        if self.settings.colour_match and self.engine_name != "mock":
+            progress(0.99, "Painting the picture onto the model")
+            surface = self.project_picture(m.path / "prepared.png", [glb])
         info = export.glb_info(glb)
         stats = export.mesh_stats(glb)
         progress(0.995, "Checking whether it is a character")
         self.check_character(m)
         return {"seconds": result.get("seconds"), "peak_vram_mb": result.get("peak_vram_mb"), "glb": info, "mesh": stats,
-                "colour_match": colours,
+                "projection": surface,
                 "offline": result.get("offline"), "network_blocked": result.get("network_blocked", [])}
+
+    def project_picture(self, picture: Path, glbs: list[Path]) -> dict:
+        """Paint the picture onto the parts of the model it shows (projection.py), in its own short process:
+        it needs the graphics card for 10-20 s and its memory is given back as soon as it ends."""
+        import json
+        import os
+        import subprocess
+        env = os.environ.copy()
+        env.update(config.offline_env(self.settings))
+        env["PYTHONUNBUFFERED"] = "1"
+        cmd = [sys.executable, "-m", "emesh.projection", str(picture), *[str(g) for g in glbs]]
+        try:
+            r = subprocess.run(cmd, cwd=str(Path(__file__).resolve().parents[1]), env=env, capture_output=True,
+                               text=True, encoding="utf-8", errors="replace", timeout=600,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return {"applied": False, "reason": f"skipped: {e}"}
+        for line in reversed(r.stdout.splitlines()):
+            if line.startswith("@@"):
+                try:
+                    return json.loads(line[2:])
+                except ValueError:
+                    break
+        tail = (r.stderr or "").strip().splitlines()[-1:] or ["no answer"]
+        return {"applied": False, "reason": f"skipped: {tail[0][:200]}"}
 
     def task_rig(self, m: Model, opts: dict, progress) -> dict:
         from .rig import NotACharacter, rig_model

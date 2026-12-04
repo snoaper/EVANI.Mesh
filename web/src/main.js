@@ -66,6 +66,9 @@ function niceName(raw) {
   let n = String(raw || 'Model').replace(/\.(png|jpe?g|webp)$/i, '')
   const shot = /^screenshot[ _-]*(\d{4})-(\d{2})-(\d{2})/i.exec(n)
   if (shot) return `Screenshot, ${Number(shot[3])} ${MONTHS[Number(shot[2]) - 1] || ''} ${shot[1]}`.trim()
+  // A leading date and time stamp ('2026-12-01_2131_robot') says nothing the list's own "5 h ago" doesn't.
+  const stamp = /^\d{4}-\d{2}-\d{2}(?:[ _-]+\d{4,6})?[ _-]+(?=\S)/.exec(n)
+  if (stamp && n.length > stamp[0].length + 2) n = n.slice(stamp[0].length)
   n = n.replace(/^[A-Z]{2,4}[-_ ]+(?=[a-z])/, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim()
   return n ? n.charAt(0).toUpperCase() + n.slice(1) : 'Model'
 }
@@ -268,8 +271,14 @@ function emptyWords(m) {
   let title = 'Your 3D model shows here.'
   let sub = 'Drag to turn it, scroll to zoom, right-drag to move.'
   if (m && !m.has_model && m.state === 'cancelled') {
+    // Say what to do from where the page is now: its picture may already be the chosen one.
+    const go = $('#go').textContent || 'Make 3D model'
+    const p = S.pending
+    const chosen = p ? niceName(p.kind === 'file' ? p.file.name : p.pic.name) : ''
     title = 'This one was cancelled before its model was made.'
-    sub = 'Pick its picture on the left and press Make 3D model to make it again.'
+    sub = chosen && chosen === niceName(m.name)
+      ? `Its picture is chosen on the left: press ${go} to make it again.`
+      : `Choose its picture on the left, then press ${go} to make it again.`
   } else if (m && !m.has_model && m.state === 'failed') {
     title = 'This one couldn’t be made.'
     sub = 'The reason is under the buttons below. Try its picture again, or pick Fast quality.'
@@ -482,7 +491,7 @@ async function promptGo() {
     $('#prompt-pic').hidden = false
     $('#prompt-img').src = url
     btn.textContent = 'Sending to the graphics card…'
-    const created = await T.submitPicture(pic, opts(text.slice(0, 40)))
+    const created = await T.submitPicture(pic, opts(text))
     await refresh()
     if (created.model) select(created.model)
     loadPictures()

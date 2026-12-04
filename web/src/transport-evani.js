@@ -28,6 +28,22 @@ function extOf(path) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+// A model name travels in the request's file name (base64, at most 120 characters there, so 86 bytes of
+// text). A longer name is cut at a word boundary and ends with "…", never in the middle of a word.
+export function shortName(text, maxBytes = 86) {
+  const t = String(text || '').replace(/\.(png|jpe?g|webp)$/i, '').trim()
+  const enc = new TextEncoder()
+  if (enc.encode(t).length <= maxBytes) return t
+  let cut = ''
+  for (const ch of t) {
+    if (enc.encode(cut + ch).length > maxBytes - 3) break
+    cut += ch
+  }
+  const at = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('-'), cut.lastIndexOf('_'))
+  if (at > cut.length * 0.6) cut = cut.slice(0, at)
+  return cut.replace(/[\s_-]+$/, '') + '…'
+}
+
 export class EvaniTransport {
   constructor() {
     this.kind = 'evani'
@@ -104,7 +120,7 @@ export class EvaniTransport {
 
   async submitPicture(pic, opts) {
     const id = await this.request('gen', {
-      q: opts.quality, s: String(opts.seed), t: String(opts.textureSize), n: b64name((opts.name || pic.name || 'Picture').slice(0, 40)),
+      q: opts.quality, s: String(opts.seed), t: String(opts.textureSize), n: b64name(shortName(opts.name || pic.name || 'Picture')),
     }, pic.path)
     return this.answer(id)
   }
@@ -115,7 +131,7 @@ export class EvaniTransport {
     const full = `${prompt}. One single object or character, whole and centred, facing the viewer in a three-quarter front view, plain empty background, soft even studio light, no text, no frame.`
     const r = await window.evani.images.generate({ prompt: full, transparent: true })
     const path = r.path.replace(/\\/g, '/')
-    return { name: prompt.slice(0, 40), path, folder: path.split('/').slice(0, -1).join('/') }
+    return { name: shortName(prompt), path, folder: path.split('/').slice(0, -1).join('/') }
   }
 
   async listPictures() {

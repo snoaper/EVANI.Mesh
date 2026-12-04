@@ -99,12 +99,27 @@ It doesn't start by itself after a restart of the PC: run `emesh` again. While i
   turn on Turntable, and use Fit view.
 - **Downloads:** GLB is always there. *Make OBJ* and *Make FBX* build those files on request, and the button then
   becomes a download.
-- **Colour match:** TRELLIS.2 sometimes bakes a texture much darker and more saturated than the picture (the robot
-  gardener's grey hands came out almost black). After each model, E.Mesh compares the colours of the model's front with
-  the picture. Only when the model is clearly and evenly darker does it lift the base colour texture back, with one
-  curve for all three channels (`backend/emesh/colour_match.py`). The job result records what it measured.
-  Models that already match are left as they are. Switch it off with `EMESH_COLOUR_MATCH=0`. To match a model made
-  before this step: `python -m emesh.colour_match <prepared.png> <model.glb> [<rigged.glb>]` (add `--dry-run` to only measure).
+- **Picture projection:** TRELLIS.2 bakes its texture from a 3D colour field it rebuilt at a lower resolution than
+  the picture, so small prints blur (the robot gardener's two-leaf badge became a smear), lit parts turn into ordinary
+  paint and some colours drift (the robot came out much darker than its picture, the apple slices lost most of their red
+  peel). After each model, E.Mesh finds the camera the picture was taken from (the model's outline must fit the
+  picture's cut-out, and among outlines that fit about as well, the model's own colours must look most like the
+  picture), then paints the picture onto the surfaces it sees squarely, faded out towards edges
+  (`backend/emesh/projection.py`, about 10 s on the graphics card). It also:
+  - undoes an even darkening of the whole texture (colour curves per channel, only when all three channels agree, so
+    the back and sides match the painted front; a texture of the right brightness is left alone);
+  - finds the picture's lit parts (much brighter than their surroundings, strongly coloured, with a near-white hot
+    core) and writes them to an emissive map, so a glowing ring still glows under the viewer's lights; OBJ downloads
+    carry it as `map_Ke`, FBX through Blender.
+
+  A model whose outline doesn't fit its picture well is left exactly as it was baked, and the job result records the
+  camera, both fits and what was done. Switch it off with `EMESH_COLOUR_MATCH=0`. For a model made before this step:
+  `python -m emesh.projection <prepared.png> <model.glb> [<rigged.glb>] [--debug <folder>]` (the debug folder gets the
+  outline fit, base colour before and after, the glow mask and the emissive map, all seen from the picture's camera).
+  What it can't do: parts the picture doesn't show keep TRELLIS's colours, and where TRELLIS rebuilt the shape
+  differently from the picture (a heap of apple slices), thin seams show where the picture's edges and the model's
+  disagree. `backend/emesh/colour_match.py` (the earlier one-curve brightness lift) is no longer run after each model;
+  its GLB helpers and its darkening test are used by the projection.
 - **Rig and animate:** fits a skeleton with game-standard bone names (Hips, Spine, LeftArm and so on) and skins the mesh.
   It adds Idle, Walk, Wave and Jump clips, which you can play, pause and scrub in the viewer. You can then
   download an *Animated GLB* or make an *Animated FBX*. It works on people and creatures standing upright with their
@@ -177,7 +192,8 @@ Its stand-in resource check can fake a PC (`?hw=low-vram`, `no-nvidia`, `low-ram
 tab's hardware gate. `tests/test_hardware.py` checks the hardware rules with faked readings (pass, no NVIDIA card, low
 card memory, low RAM, low disk, Windows 10, old driver) and that setup stops before installing anything;
 `tests/hardware_gate.mjs` does the same for the tab's own check and its requirements table.
-`tests/test_colour_match.py` and `tests/test_rig_face.py` cover the colour match and the face check.
+`tests/test_colour_match.py`, `tests/test_projection.py` and `tests/test_rig_face.py` cover the colour test, the
+picture projection (glow finding, colour curves, textures written into a GLB) and the face check.
 `tools/shoot.mjs` and `tools/shoot-states.mjs` take the hidden, muted pictures used for review.
 
 ## Layout
