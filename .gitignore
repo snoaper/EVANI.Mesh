@@ -1,0 +1,28 @@
+# Large, machine-specific or generated things never go into git.
+
+# Python environment
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Model weights (configurable: EMESH_MODELS_DIR; this is the default folder)
+models/
+
+# Third-party code and tools fetched by setup (TRELLIS.2 Windows build, portable Blender)
+vendor/
+
+# Generated 3D models, job history and pictures dropped in for conversion
+outputs/
+inbox/*
+!inbox/README.txt
+
+# Machine-specific settings written by setup
+emesh.local.json
+
+# Evani working files (screenshots, temp files, logs)
+.evani/tmp/
+.evani/tabs/
+
+# Node helpers used only to build the viewer bundle
+node_modules/

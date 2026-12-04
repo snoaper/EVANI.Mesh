@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E.Mesh</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand"><span class="logo" aria-hidden="true">&#9650;</span> E.Mesh <span class="sub">picture to 3D, on this PC</span></div>
+    <div class="status" id="status"><span class="dot"></span><span id="status-text">Connecting&hellip;</span></div>
+  </header>
+
+  <section class="panel create" aria-label="Create">
+    <div class="seg" role="tablist">
+      <button class="seg-btn on" data-src="picture" role="tab">Picture</button>
+      <button class="seg-btn" data-src="text" role="tab">Text</button>
+    </div>
+
+    <div class="src src-picture">
+      <div class="drop" id="drop" tabindex="0">
+        <div class="drop-inner">
+          <strong>Drop a picture here</strong>
+          <span>or paste it, or <button class="link" id="pick">choose a file</button></span>
+          <span class="hint">PNG, JPG or WebP. One object or character, plain background works best.</span>
+        </div>
+        <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
+      </div>
+      <div class="drop-note" id="drop-note" hidden></div>
+      <div class="pics-head"><span id="pics-title">Pictures</span><button class="link" id="pics-refresh">Refresh</button></div>
+      <div class="pics" id="pics"></div>
+    </div>
+
+    <div class="src src-text" hidden>
+      <label class="lbl" for="prompt">Describe the object or character</label>
+      <textarea id="prompt" rows="4" maxlength="400" placeholder="A friendly robot gardener with a watering can"></textarea>
+      <p class="hint" id="prompt-hint">Evani's image maker draws the picture, then this PC turns it into 3D.</p>
+      <button class="btn primary wide" id="prompt-go">Make picture, then 3D</button>
+      <div class="prompt-pic" id="prompt-pic" hidden><img id="prompt-img" alt="Picture made from your words"></div>
+    </div>
+
+    <div class="settings">
+      <div class="lbl">Quality</div>
+      <div class="seg small" id="quality">
+        <button class="seg-btn" data-q="fast">Fast</button>
+        <button class="seg-btn on" data-q="standard">Standard</button>
+        <button class="seg-btn" data-q="high">High</button>
+      </div>
+      <div class="row2">
+        <label class="lbl">Texture
+          <select id="texture"><option value="1024">1024 px</option><option value="2048" selected>2048 px</option><option value="4096">4096 px</option></select>
+        </label>
+        <label class="lbl">Seed
+          <span class="seed"><input id="seed" type="number" min="0" max="2147483647" value="1"><button class="icon" id="dice" title="Random seed" aria-label="Random seed">&#9861;</button></span>
+        </label>
+      </div>
+    </div>
+    <button class="btn primary wide" id="go" disabled>Make 3D model</button>
+    <div class="selected-pic" id="selected" hidden><img id="selected-img" alt="Chosen picture"><span id="selected-name"></span></div>
+  </section>
+
+  <main class="stage" aria-label="3D viewer">
+    <div class="viewer" id="viewer">
+      <div class="empty" id="empty">
+        <div class="empty-art" aria-hidden="true"></div>
+        <p>Your 3D model shows here.<br><span>Drag to turn it, scroll to zoom, right-drag to move.</span></p>
+      </div>
+      <div class="busy" id="busy" hidden>
+        <img id="busy-img" alt="">
+        <div class="busy-box">
+          <div class="busy-stage" id="busy-stage">Waiting</div>
+          <div class="bar"><div class="bar-fill" id="busy-bar"></div></div>
+          <div class="busy-meta"><span id="busy-pct">0%</span><button class="link" id="busy-cancel">Cancel</button></div>
+        </div>
+      </div>
+      <div class="tools">
+        <div class="seg small" id="mode">
+          <button class="seg-btn on" data-m="textured">Textured</button>
+          <button class="seg-btn" data-m="clay">Clay</button>
+          <button class="seg-btn" data-m="wireframe">Wireframe</button>
+        </div>
+        <button class="chip" id="spin" aria-pressed="false">Turntable</button>
+        <button class="chip" id="refit">Fit view</button>
+      </div>
+      <div class="anim" id="anim" hidden>
+        <select id="clip" aria-label="Animation"></select>
+        <button class="chip" id="play">Pause</button>
+        <button class="chip" id="bones" aria-pressed="false">Bones</button>
+        <div class="seg small" id="which">
+          <button class="seg-btn" data-w="glb">Still</button>
+          <button class="seg-btn on" data-w="rigged">Animated</button>
+        </div>
+      </div>
+      <div class="stats" id="stats"></div>
+    </div>
+    <div class="actions" id="actions">
+      <div class="act-group">
+        <span class="act-title">Download</span>
+        <button class="btn" data-dl="glb" disabled>GLB</button>
+        <button class="btn" data-dl="obj" disabled>OBJ</button>
+        <button class="btn" data-dl="fbx" disabled>FBX</button>
+      </div>
+      <div class="act-group">
+        <span class="act-title">Animate</span>
+        <button class="btn accent" id="rig" disabled>Rig and animate</button>
+        <button class="btn" data-dl="rigged" disabled>Animated GLB</button>
+        <button class="btn" data-dl="rigfbx" disabled>Animated FBX</button>
+      </div>
+      <div class="msg" id="msg" role="status"></div>
+    </div>
+  </main>
+
+  <aside class="panel history" aria-label="History">
+    <div class="hist-head"><h2>Your models</h2><span id="hist-count"></span></div>
+    <ol class="hist" id="hist"></ol>
+  </aside>
+</div>
+<script src="dist/emesh.js"></script>
+</body>
+</html>

@@ -1,0 +1,315 @@
+"""The E.Mesh tab's mailbox: how the tab inside Evani.App reaches this server.
+
+Evani.App's custom tabs are sandboxed: they may not call a server on this computer, but they may read
+the open project's files and copy a project file into their own folder, .evani/tabs/emesh/. So:
+
+  tab -> server   The tab copies a picture (or, for commands, any file of the model) into
+                  <project>/.evani/tabs/emesh/requests/ under a name that carries the request:
+                      <request id>~<command>~key=value~key=value.<ext>
+                  commands: gen (the file is the picture), rig, exp, cancel, del, hello
+  server -> tab   The server writes <project>/.evani/tabs/emesh/status.json (its heartbeat, the answers
+                  to requests and that project's models with their file paths), and keeps each model's
+                  files in <project>/.evani/tabs/emesh/models/<id>/. Files bigger than the tab may read in
+                  one go are also split into parts the tab joins again.
+
+Projects are found under the configured project roots (EMESH_PROJECT_ROOTS) once their tab folder exists.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import re
+import shutil
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from .jobs import JobStore, Model, TaskQueue, _replace
+
+TAB_ID = "emesh"
+TAB_DIR = Path(".evani") / "tabs" / TAB_ID
+PART_BYTES = 6 * 1024 * 1024        # the tab reads files of up to 8 MB; parts stay well under
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
+REQ_RE = re.compile(r"^(?P<id>[A-Za-z0-9_-]{4,40})~(?P<cmd>[a-z]{2,8})(?P<rest>(~[a-z]{1,8}=[A-Za-z0-9_.-]{0,120})*)(?P<ext>\.[A-Za-z0-9]{1,5})$")
+QUALITIES = {"fast", "standard", "high"}
+TEXTURES = {1024, 2048, 4096}
+
+
+def parse_request(name: str) -> dict | None:
+    m = REQ_RE.match(name)
+    if not m:
+        return None
+    params = {}
+    for part in m.group("rest").split("~")[1:]:
+        k, _, v = part.partition("=")
+        params[k] = v
+    return {"id": m.group("id"), "cmd": m.group("cmd"), "params": params, "ext": m.group("ext").lower()}
+
+
+def b64name(text: str) -> str:
+    return base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def unb64name(value: str) -> str:
+    try:
+        pad = "=" * (-len(value) % 4)
+        return base64.urlsafe_b64decode(value + pad).decode("utf-8", errors="replace")
+    except (ValueError, TypeError):
+        return ""
+
+
+_PARTS_CACHE: dict[tuple, list[str]] = {}
+
+
+def split_parts(path: Path) -> list[str]:
+    """Splits a file into <name>.partNNN files (only when it is too big for one tab read)."""
+    st = path.stat()
+    size = st.st_size
+    if size <= PART_BYTES:
+        return [path.name]
+    key = (str(path), st.st_mtime_ns, size)
+    if key in _PARTS_CACHE:
+        return _PARTS_CACHE[key]
+    names = []
+    with open(path, "rb") as f:
+        i = 0
+        while True:
+            chunk = f.read(PART_BYTES)
+            if not chunk:
+                break
+            part = path.with_name(f"{path.name}.part{i:03d}")
+            if not part.exists() or part.stat().st_size != len(chunk):
+                part.write_bytes(chunk)
+            names.append(part.name)
+            i += 1
+    _PARTS_CACHE[key] = names
+    return names
+
+
+class TabBridge:
+    def __init__(self, store: JobStore, tasks: TaskQueue, roots: list[Path], server_info, interval: float = 1.0):
+        self.store = store
+        self.tasks = tasks
+        self.roots = [Path(r) for r in roots]
+        self.server_info = server_info      # callable -> dict
+        self.interval = interval
+        self.projects: dict[str, Path] = {}  # folder key -> project path
+        self.answers: dict[str, dict] = {}   # project key -> {request id: answer}
+        self.dirty: set[str] = set()
+        self.last_scan = 0.0
+        self.last_beat = 0.0
+        self.stop_flag = threading.Event()
+        self.lock = threading.Lock()
+        store.listeners.append(self._on_model)
+        self.thread = threading.Thread(target=self._loop, name="emesh-tab-bridge", daemon=True)
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def stop(self) -> None:
+        self.stop_flag.set()
+
+    # ---------------------------------------------------------------- discovery
+    def scan_projects(self) -> None:
+        found = {}
+        for root in self.roots:
+            try:
+                for tab in root.glob(f"*/{TAB_DIR.as_posix()}"):
+                    if tab.is_dir():
+                        project = tab.parents[2]
+                        found[_key(project)] = project
+            except OSError:
+                continue
+        with self.lock:
+            for k, p in found.items():
+                if k not in self.projects:
+                    self.projects[k] = p
+                    self.dirty.add(k)
+            for k in list(self.projects):
+                if k not in found:
+                    del self.projects[k]
+
+    def add_project(self, project: Path) -> None:
+        tab = Path(project) / TAB_DIR
+        (tab / "requests").mkdir(parents=True, exist_ok=True)
+        with self.lock:
+            self.projects[_key(project)] = Path(project)
+            self.dirty.add(_key(project))
+
+    # ---------------------------------------------------------------- loop
+    def _loop(self) -> None:
+        while not self.stop_flag.is_set():
+            try:
+                self.tick()
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            self.stop_flag.wait(self.interval)
+
+    def tick(self, now: float | None = None) -> None:
+        now = now or time.time()
+        if now - self.last_scan > 5:
+            self.last_scan = now
+            self.scan_projects()
+        for key, project in list(self.projects.items()):
+            self._read_requests(key, project, now)
+        beat = now - self.last_beat > 3
+        if beat:
+            self.last_beat = now
+        with self.lock:
+            keys = set(self.projects) if beat else set(self.dirty)
+            self.dirty.clear()
+        for key in keys:
+            project = self.projects.get(key)
+            if project:
+                self.write_status(key, project)
+
+    # ---------------------------------------------------------------- requests
+    def _read_requests(self, key: str, project: Path, now: float) -> None:
+        folder = project / TAB_DIR / "requests"
+        try:
+            files = list(folder.iterdir())
+        except OSError:
+            return
+        for f in files:
+            try:
+                if not f.is_file() or now - f.stat().st_mtime < 0.6:
+                    continue  # may still be copying
+            except OSError:
+                continue
+            req = parse_request(f.name)
+            if not req:
+                _unlink(f)
+                continue
+            try:
+                answer = self.handle(project, req, f)
+            except Exception as e:  # noqa: BLE001
+                traceback.print_exc()
+                answer = {"ok": False, "error": str(e)[:300]}
+            answer["at"] = time.time()
+            answer["cmd"] = req["cmd"]
+            if f.exists():
+                _unlink(f)
+            with self.lock:
+                bucket = self.answers.setdefault(key, {})
+                bucket[req["id"]] = answer
+                for old in sorted(bucket, key=lambda r: bucket[r]["at"])[:-60]:
+                    del bucket[old]
+                self.dirty.add(key)
+
+    def handle(self, project: Path, req: dict, file: Path) -> dict:
+        cmd, p = req["cmd"], req["params"]
+        if cmd == "hello":
+            return {"ok": True}
+        if cmd == "gen":
+            if req["ext"] not in IMAGE_EXT:
+                return {"ok": False, "error": "That file is not a PNG, JPG or WebP picture."}
+            settings = {
+                "quality": p.get("q") if p.get("q") in QUALITIES else "standard",
+                "seed": int(p["s"]) if p.get("s", "").isdigit() else 1,
+                "texture_size": int(p["t"]) if p.get("t", "").isdigit() and int(p["t"]) in TEXTURES else 2048,
+                "prompt": unb64name(p.get("p", "")),
+            }
+            name = unb64name(p.get("n", "")) or settings["prompt"] or "Picture"
+            m = self.store.new_model(name, settings, source="tab:" + project.name,
+                                     base_dir=project / TAB_DIR / "models", input_ext=req["ext"], request=req["id"])
+            shutil.move(str(file), str(m.path / m.input))
+            m.files["input"] = m.input
+            self.tasks.submit(m, "generate")
+            return {"ok": True, "model": m.id}
+        mid = p.get("j", "")
+        m = self.store.get(mid)
+        if not m or not _inside(m.path, project):
+            return {"ok": False, "error": "That model is not in this project."}
+        if cmd == "rig":
+            if "glb" not in m.files:
+                return {"ok": False, "error": "Make the 3D model first."}
+            self.tasks.submit(m, "rig", {"preset": p.get("a", "humanoid")})
+            return {"ok": True, "model": m.id}
+        if cmd == "exp":
+            fmt = p.get("f", "fbx")
+            if fmt not in {"fbx", "obj", "rigfbx"}:
+                return {"ok": False, "error": "Unknown format."}
+            self.tasks.submit(m, "export", {"format": fmt})
+            return {"ok": True, "model": m.id}
+        if cmd == "cancel":
+            return {"ok": self.tasks.cancel(m.id), "model": m.id}
+        if cmd == "del":
+            ok = self.store.delete(m.id)
+            with self.lock:
+                self.dirty.add(_key(project))
+            return {"ok": ok, "model": m.id, **({} if ok else {"error": "It is still being made."})}
+        return {"ok": False, "error": f"Unknown request {cmd}."}
+
+    # ---------------------------------------------------------------- status
+    def _on_model(self, m: Model) -> None:
+        with self.lock:
+            for key, project in self.projects.items():
+                if _inside(m.path, project):
+                    self.dirty.add(key)
+
+    def model_entry(self, m: Model, project: Path) -> dict:
+        d = m.public()
+        files = {}
+        for kind, name in m.files.items():
+            path = m.path / name
+            if not path.exists():
+                continue
+            rel = path.relative_to(project).as_posix()
+            parts = [name]
+            if m.state not in ("queued", "running") or kind == "input":
+                parts = split_parts(path)
+            folder = path.parent.relative_to(project).as_posix()
+            files[kind] = {"name": name, "path": rel, "size": path.stat().st_size,
+                           "parts": [f"{folder}/{x}" for x in parts]}
+        d["files"] = files
+        d["queue_position"] = self.tasks.position(m.id)
+        return d
+
+    def write_status(self, key: str, project: Path) -> None:
+        tab = project / TAB_DIR
+        try:
+            tab.mkdir(parents=True, exist_ok=True)
+            ignore = tab / ".gitignore"
+            if not ignore.exists():
+                ignore.write_text("# E.Mesh tab files: generated models, never for git\n*\n", encoding="utf-8")
+        except OSError:
+            return
+        models = [self.model_entry(m, project) for m in self.store.list() if _inside(m.path, project)]
+        with self.lock:
+            answers = dict(self.answers.get(key, {}))
+        status = {
+            "server": {**self.server_info(), "alive_at": time.time()},
+            "project": project.name,
+            "requests": answers,
+            "models": models[:200],
+        }
+        tmp = tab / "status.json.tmp"
+        try:
+            tmp.write_text(json.dumps(status), encoding="utf-8")
+            _replace(tmp, tab / "status.json")
+        except OSError:
+            pass
+
+
+def _key(p: Path) -> str:
+    return str(Path(p).resolve()).lower()
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    try:
+        Path(path).resolve().relative_to(Path(folder).resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _unlink(f: Path) -> None:
+    for _ in range(5):
+        try:
+            f.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            time.sleep(0.1)

@@ -1,0 +1,226 @@
+// E.Mesh 3D viewer: three.js scene with orbit controls, PBR lighting, view modes and animation playback.
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+
+export class Viewer {
+  constructor(container, { onStats } = {}) {
+    this.container = container
+    this.onStats = onStats || (() => {})
+    this.mode = 'textured'
+    this.autoRotate = false
+    this.root = null
+    this.mixer = null
+    this.clips = []
+    this.action = null
+    this.skeletonHelper = null
+    this.clock = new THREE.Clock()
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.0
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    container.appendChild(renderer.domElement)
+    renderer.domElement.className = 'viewer-canvas'
+    this.renderer = renderer
+
+    const scene = new THREE.Scene()
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    this.scene = scene
+
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100)
+    camera.position.set(1.6, 1.1, 2.2)
+    this.camera = camera
+
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.enableDamping = true
+    controls.dampingFactor = 0.08
+    controls.target.set(0, 0.5, 0)
+    controls.minDistance = 0.2
+    controls.maxDistance = 20
+    this.controls = controls
+
+    const key = new THREE.DirectionalLight(0xffffff, 1.6)
+    key.position.set(2, 4, 3)
+    key.castShadow = true
+    key.shadow.mapSize.set(1024, 1024)
+    key.shadow.camera.near = 0.1
+    key.shadow.camera.far = 20
+    key.shadow.bias = -0.0005
+    scene.add(key)
+    this.key = key
+    scene.add(new THREE.HemisphereLight(0xdde6ff, 0x30281f, 0.4))
+
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(3, 64), new THREE.ShadowMaterial({ opacity: 0.22 }))
+    ground.rotation.x = -Math.PI / 2
+    ground.receiveShadow = true
+    scene.add(ground)
+    this.ground = ground
+    const grid = new THREE.GridHelper(4, 20, 0x888888, 0x888888)
+    grid.material.transparent = true
+    grid.material.opacity = 0.12
+    scene.add(grid)
+    this.grid = grid
+
+    this.clay = new THREE.MeshStandardMaterial({ color: 0xbfb8ad, roughness: 0.75, metalness: 0 })
+    this.wire = new THREE.MeshBasicMaterial({ color: 0x7fd4ff, wireframe: true, transparent: true, opacity: 0.35 })
+
+    this._resize = this._resize.bind(this)
+    new ResizeObserver(this._resize).observe(container)
+    this._resize()
+    renderer.setAnimationLoop(() => this._frame())
+  }
+
+  _resize() {
+    const w = Math.max(1, this.container.clientWidth)
+    const h = Math.max(1, this.container.clientHeight)
+    this.renderer.setSize(w, h, false)
+    this.camera.aspect = w / h
+    this.camera.updateProjectionMatrix()
+  }
+
+  _frame() {
+    const dt = this.clock.getDelta()
+    if (this.mixer) this.mixer.update(dt)
+    if (this.autoRotate && this.root) this.root.rotation.y += dt * 0.5
+    this.controls.update()
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  clear() {
+    if (this.root) {
+      this.scene.remove(this.root)
+      this.root.traverse((o) => {
+        if (o.geometry) o.geometry.dispose()
+        const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []
+        for (const m of mats) {
+          if (m === this.clay || m === this.wire) continue
+          for (const k of Object.keys(m)) if (m[k] && m[k].isTexture) m[k].dispose()
+          m.dispose()
+        }
+      })
+    }
+    if (this.skeletonHelper) this.scene.remove(this.skeletonHelper)
+    this.skeletonHelper = null
+    this.root = null
+    this.mixer = null
+    this.clips = []
+    this.action = null
+  }
+
+  async loadArrayBuffer(buffer) {
+    const loader = new GLTFLoader()
+    const gltf = await new Promise((resolve, reject) => loader.parse(buffer, '', resolve, reject))
+    this.clear()
+    const root = gltf.scene
+    let tris = 0
+    let verts = 0
+    let textured = false
+    root.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true
+        o.receiveShadow = true
+        o.userData.original = o.material
+        const g = o.geometry
+        verts += g.attributes.position.count
+        tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3
+        const m = Array.isArray(o.material) ? o.material[0] : o.material
+        if (m && m.map) textured = true
+        if (o.isSkinnedMesh) o.frustumCulled = false
+      }
+    })
+    // Stand it on the ground, centred, about 1 unit tall.
+    const box = new THREE.Box3().setFromObject(root)
+    const size = box.getSize(new THREE.Vector3())
+    const scale = 1 / Math.max(size.x, size.y, size.z, 1e-6)
+    root.scale.setScalar(scale)
+    const box2 = new THREE.Box3().setFromObject(root)
+    const center = box2.getCenter(new THREE.Vector3())
+    root.position.x -= center.x
+    root.position.z -= center.z
+    root.position.y -= box2.min.y
+    const pivot = new THREE.Group() // turns about the model's own centre
+    pivot.add(root)
+    this.scene.add(pivot)
+    this.root = pivot
+    this.clips = gltf.animations || []
+    if (this.clips.length) {
+      this.mixer = new THREE.AnimationMixer(root)
+      this.skeletonHelper = new THREE.SkeletonHelper(root)
+      this.skeletonHelper.visible = false
+      this.scene.add(this.skeletonHelper)
+    }
+    this.setMode(this.mode)
+    this.frame()
+    const stats = { triangles: Math.round(tris), vertices: verts, textured, clips: this.clips.map((c) => c.name), size }
+    this.onStats(stats)
+    return stats
+  }
+
+  frame() {
+    if (!this.root) return
+    const box = new THREE.Box3().setFromObject(this.root)
+    const size = box.getSize(new THREE.Vector3())
+    const center = box.getCenter(new THREE.Vector3())
+    const radius = Math.max(size.length() / 2, 0.1)
+    const dist = radius / Math.sin((this.camera.fov * Math.PI) / 360) * 1.05
+    const dir = new THREE.Vector3(0.55, 0.32, 0.77).normalize()
+    this.camera.position.copy(center).addScaledVector(dir, dist)
+    this.controls.target.copy(center)
+    this.camera.near = dist / 100
+    this.camera.far = dist * 100
+    this.camera.updateProjectionMatrix()
+    this.controls.update()
+  }
+
+  setMode(mode) {
+    this.mode = mode
+    if (!this.root) return
+    this.root.traverse((o) => {
+      if (!o.isMesh) return
+      if (mode === 'clay') o.material = this.clay
+      else if (mode === 'wireframe') o.material = this.wire
+      else o.material = o.userData.original
+    })
+  }
+
+  setAutoRotate(on) {
+    this.autoRotate = on
+    if (!on && this.root) this.root.rotation.y = 0
+  }
+
+  showSkeleton(on) {
+    if (this.skeletonHelper) this.skeletonHelper.visible = on
+  }
+
+  play(name) {
+    if (!this.mixer) return
+    const clip = this.clips.find((c) => c.name === name) || this.clips[0]
+    if (!clip) return
+    const next = this.mixer.clipAction(clip)
+    if (this.action && this.action !== next) this.action.fadeOut(0.25)
+    next.reset().fadeIn(0.25).play()
+    this.action = next
+    this.mixer.timeScale = 1
+  }
+
+  pause(paused) {
+    if (this.mixer) this.mixer.timeScale = paused ? 0 : 1
+  }
+
+  setTime(seconds) {
+    if (!this.mixer || !this.action) return
+    this.action.time = seconds
+    this.mixer.update(0)
+  }
+
+  snapshot() {
+    this.renderer.render(this.scene, this.camera)
+    return this.renderer.domElement.toDataURL('image/png')
+  }
+}

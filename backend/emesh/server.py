@@ -1,0 +1,304 @@
+"""E.Mesh local server: the web page, the HTTP API and the Evani tab's mailbox, on 127.0.0.1 only.
+
+  emesh            (emesh.cmd start)  ->  http://127.0.0.1:8931
+  python -m emesh.server --engine mock --port 8932   (a stand-in engine for tests, no graphics card)
+"""
+from __future__ import annotations
+
+import argparse
+import shutil
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import __version__, config, export, gpu
+from .engines import make as make_engine
+from .jobs import JobStore, Model, TaskQueue
+from .tab_bridge import IMAGE_EXT, TabBridge
+
+WEB_DIR = config.REPO / "web"
+MAX_UPLOAD = 25 * 1024 * 1024
+
+
+class RigRequest(BaseModel):
+    preset: str = "humanoid"
+
+
+class ExportRequest(BaseModel):
+    format: str = "fbx"
+
+
+class InboxRequest(BaseModel):
+    name: str
+    quality: str = "standard"
+    seed: int = 1
+    texture_size: int = 2048
+
+
+class App:
+    def __init__(self, settings: config.Settings, engine_name: str | None = None):
+        self.settings = settings
+        self.engine_name = engine_name or settings.engine
+        self.engine = make_engine(self.engine_name, settings)
+        self.store = JobStore(settings.jobs_dir)
+        self.queue = TaskQueue(self.store, {
+            "generate": self.task_generate,
+            "rig": self.task_rig,
+            "export": self.task_export,
+        }, cancel_hooks={"generate": self.engine.cancel})
+        self.bridge = TabBridge(self.store, self.queue, settings.project_roots, self.info)
+        self._gpu_cache = (0.0, {})
+
+    # ---------------------------------------------------------------- info
+    def gpu_info(self) -> dict:
+        at, info = self._gpu_cache
+        if time.time() - at > 30:
+            info = gpu.summary()
+            self._gpu_cache = (time.time(), info)
+        return info
+
+    def info(self) -> dict:
+        g = self.gpu_info()
+        card = g["cards"][0] if g.get("cards") else None
+        return {
+            "version": __version__,
+            "engine": self.engine_name,
+            "model": "TRELLIS.2-4B" if self.engine_name == "trellis2" else self.engine_name,
+            "engine_loaded": self.engine.status().get("loaded", False),
+            "gpu": card["name"] if card else None,
+            "vram_total_mb": card["vram_total_mb"] if card else None,
+            "vram_free_mb": card["vram_free_mb"] if card else None,
+            "blender": self.settings.blender.exists(),
+            "busy": self.queue.busy(),
+            "queued": self.queue.q.qsize(),
+            "quality_default": self.settings.quality_default,
+            "url": f"http://127.0.0.1:{self.settings.port}/",
+        }
+
+    # ---------------------------------------------------------------- tasks
+    def task_generate(self, m: Model, opts: dict, progress) -> dict:
+        result = self.engine.generate(str(m.path / m.input), str(m.path), m.settings, progress)
+        glb = Path(result["glb"])
+        m.files["glb"] = glb.name
+        if (m.path / "prepared.png").exists():
+            m.files["prepared"] = "prepared.png"
+        info = export.glb_info(glb)
+        stats = export.mesh_stats(glb)
+        return {"seconds": result.get("seconds"), "peak_vram_mb": result.get("peak_vram_mb"), "glb": info, "mesh": stats}
+
+    def task_rig(self, m: Model, opts: dict, progress) -> dict:
+        from .rig import rig_model
+        return rig_model(self.settings, m, opts, progress)
+
+    def task_export(self, m: Model, opts: dict, progress) -> dict:
+        fmt = opts.get("format", "fbx")
+        log = self.settings.outputs_dir / "logs" / "blender.log"
+        if fmt == "obj":
+            progress(0.2, "Writing OBJ with its textures")
+            out = export.glb_to_obj_zip(m.path / m.files["glb"], m.path / "model_obj.zip")
+            m.files["obj"] = out.name
+        elif fmt == "fbx":
+            progress(0.2, "Writing FBX in Blender")
+            out = export.glb_to_fbx(self.settings.blender, m.path / m.files["glb"], m.path / "model.fbx", log)
+            m.files["fbx"] = out.name
+        elif fmt == "rigfbx":
+            if "rigged" not in m.files:
+                raise RuntimeError("Rig the model first.")
+            progress(0.2, "Writing the animated FBX in Blender")
+            out = export.glb_to_fbx(self.settings.blender, m.path / m.files["rigged"], m.path / "rigged.fbx", log)
+            m.files["rigfbx"] = out.name
+        else:
+            raise RuntimeError(f"Unknown format {fmt}")
+        return {"format": fmt, "bytes": out.stat().st_size}
+
+    # ---------------------------------------------------------------- helpers
+    def public(self, m: Model) -> dict:
+        d = m.public()
+        d["urls"] = {k: f"/api/models/{m.id}/files/{v}" for k, v in m.files.items() if (m.path / v).exists()}
+        d["sizes"] = {k: (m.path / v).stat().st_size for k, v in m.files.items() if (m.path / v).exists()}
+        d["queue_position"] = self.queue.position(m.id)
+        return d
+
+    def model_or_404(self, mid: str) -> Model:
+        m = self.store.get(mid)
+        if not m:
+            raise HTTPException(404, "No such model")
+        return m
+
+
+def create_app(settings: config.Settings | None = None, engine: str | None = None, bridge: bool = True) -> FastAPI:
+    settings = settings or config.load()
+    state = App(settings, engine)
+    @asynccontextmanager
+    async def lifespan(_app):
+        if bridge:
+            state.bridge.start()
+        yield
+        state.bridge.stop()
+        state.engine.shutdown()
+
+    api = FastAPI(title="E.Mesh", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    api.state.emesh = state
+
+    @api.get("/")
+    def index():
+        return RedirectResponse("/app/")
+
+    @api.get("/api/health")
+    def health():
+        return state.info()
+
+    @api.get("/api/models")
+    def list_models():
+        return [state.public(m) for m in state.store.list()]
+
+    @api.get("/api/models/{mid}")
+    def get_model(mid: str):
+        return state.public(state.model_or_404(mid))
+
+    @api.post("/api/models")
+    async def create_model(file: UploadFile = File(...), name: str = Form(""), quality: str = Form("standard"),
+                           seed: int = Form(1), texture_size: int = Form(2048)):
+        ext = Path(file.filename or "x.png").suffix.lower()
+        if ext not in IMAGE_EXT:
+            raise HTTPException(400, "Please give a PNG, JPG or WebP picture.")
+        data = await file.read()
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(400, "That picture is over 25 MB.")
+        _check_image(data)
+        m = state.store.new_model(name or Path(file.filename or "Picture").stem, _settings(quality, seed, texture_size),
+                                  input_ext=ext)
+        (m.path / m.input).write_bytes(data)
+        m.files["input"] = m.input
+        state.queue.submit(m, "generate")
+        return state.public(m)
+
+    @api.get("/api/inbox")
+    def inbox():
+        folder = settings.inbox_dir
+        items = [p for p in folder.glob("*") if p.suffix.lower() in IMAGE_EXT] if folder.exists() else []
+        items.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        return [{"name": p.name, "size": p.stat().st_size, "url": f"/api/inbox/{p.name}"} for p in items[:200]]
+
+    @api.get("/api/inbox/{name}")
+    def inbox_file(name: str):
+        p = (settings.inbox_dir / name).resolve()
+        if p.parent != settings.inbox_dir.resolve() or not p.exists():
+            raise HTTPException(404, "No such picture")
+        return FileResponse(p)
+
+    @api.post("/api/inbox/generate")
+    def inbox_generate(req: InboxRequest):
+        p = (settings.inbox_dir / req.name).resolve()
+        if p.parent != settings.inbox_dir.resolve() or not p.exists() or p.suffix.lower() not in IMAGE_EXT:
+            raise HTTPException(404, "No such picture in the inbox")
+        m = state.store.new_model(p.stem, _settings(req.quality, req.seed, req.texture_size), input_ext=p.suffix.lower())
+        shutil.copyfile(p, m.path / m.input)
+        m.files["input"] = m.input
+        state.queue.submit(m, "generate")
+        return state.public(m)
+
+    @api.post("/api/models/{mid}/rig")
+    def rig(mid: str, req: RigRequest):
+        m = state.model_or_404(mid)
+        if "glb" not in m.files:
+            raise HTTPException(400, "Make the 3D model first.")
+        if m.state in ("queued", "running"):
+            raise HTTPException(409, "This model is busy.")
+        state.queue.submit(m, "rig", {"preset": req.preset})
+        return state.public(m)
+
+    @api.post("/api/models/{mid}/export")
+    def export_model(mid: str, req: ExportRequest):
+        m = state.model_or_404(mid)
+        if req.format not in ("fbx", "obj", "rigfbx"):
+            raise HTTPException(400, "Unknown format")
+        if "glb" not in m.files:
+            raise HTTPException(400, "Make the 3D model first.")
+        if m.state in ("queued", "running"):
+            raise HTTPException(409, "This model is busy.")
+        state.queue.submit(m, "export", {"format": req.format})
+        return state.public(m)
+
+    @api.post("/api/models/{mid}/cancel")
+    def cancel(mid: str):
+        return {"ok": state.queue.cancel(state.model_or_404(mid).id)}
+
+    @api.delete("/api/models/{mid}")
+    def delete(mid: str):
+        if not state.store.delete(state.model_or_404(mid).id):
+            raise HTTPException(409, "It is still being made.")
+        return {"ok": True}
+
+    @api.get("/api/models/{mid}/files/{name}")
+    def model_file(mid: str, name: str, download: int = 0):
+        m = state.model_or_404(mid)
+        if name not in m.files.values():
+            raise HTTPException(404, "No such file")
+        p = m.path / name
+        if not p.exists():
+            raise HTTPException(404, "No such file")
+        nice = f"{_slug(m.name)}-{name}"
+        return FileResponse(p, filename=nice if download else None,
+                            media_type="model/gltf-binary" if name.endswith(".glb") else None)
+
+    @api.exception_handler(HTTPException)
+    async def _http_error(_, exc: HTTPException):
+        return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
+
+    api.mount("/app", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
+    return api
+
+
+def _settings(quality: str, seed: int, texture_size: int) -> dict:
+    return {
+        "quality": quality if quality in ("fast", "standard", "high") else "standard",
+        "seed": max(0, int(seed)),
+        "texture_size": texture_size if texture_size in (1024, 2048, 4096) else 2048,
+    }
+
+
+def _check_image(data: bytes) -> None:
+    import io
+
+    from PIL import Image
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            im.verify()
+    except Exception:  # noqa: BLE001
+        raise HTTPException(400, "That file could not be read as a picture.")
+
+
+def _slug(text: str) -> str:
+    keep = "".join(c if c.isalnum() else "-" for c in text.lower()).strip("-")
+    while "--" in keep:
+        keep = keep.replace("--", "-")
+    return keep[:40] or "model"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="E.Mesh local server")
+    ap.add_argument("--port", type=int)
+    ap.add_argument("--engine", help="trellis2 (default from setup) or mock")
+    ap.add_argument("--no-bridge", action="store_true", help="don't serve the Evani tab's mailbox")
+    args = ap.parse_args()
+    settings = config.load()
+    if args.port:
+        settings.port = args.port
+    if (settings.engine == "none" or not config.read_local().get("setup_done")) and args.engine != "mock":
+        print("E.Mesh: setup has not finished on this PC; run 'emesh setup' first (or --engine mock to try the page).")
+    import uvicorn
+    app = create_app(settings, args.engine, bridge=not args.no_bridge)
+    print(f"E.Mesh is running: http://127.0.0.1:{settings.port}/  (press Ctrl+C to stop)", flush=True)
+    threading.current_thread().name = "emesh-main"
+    uvicorn.run(app, host="127.0.0.1", port=settings.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,580 @@
+// E.Mesh page logic, shared by the web page (HTTP to the local server) and the Evani tab (project-file mailbox).
+import { Viewer } from './viewer.js'
+import { HttpTransport } from './transport-http.js'
+import { EvaniTransport } from './transport-evani.js'
+
+const $ = (s) => document.querySelector(s)
+const $$ = (s) => Array.from(document.querySelectorAll(s))
+const inEvani = typeof window.evani === 'object' && window.evani !== null
+const T = inEvani ? new EvaniTransport() : new HttpTransport('')
+
+const S = {
+  models: [],
+  selectedId: null,
+  loadedKey: null,
+  loading: false,
+  viewKind: 'rigged',
+  pending: null, // { kind: 'file', file, url } | { kind: 'pic', pic, url }
+  quality: 'standard',
+  online: false,
+  server: null,
+  paused: false,
+  thumbs: new Map(),
+  deleteArmed: null,
+  promptBusy: false,
+  stats: null,
+}
+
+const FILE_NAMES = { glb: 'model.glb', obj: 'model-obj.zip', fbx: 'model.fbx', rigged: 'animated.glb', rigfbx: 'animated.fbx' }
+const EXPORT_OF = { obj: 'obj', fbx: 'fbx', rigfbx: 'rigfbx' }
+const LABEL = { glb: 'GLB', obj: 'OBJ', fbx: 'FBX', rigged: 'Animated GLB', rigfbx: 'Animated FBX' }
+
+let viewer = null
+
+function msg(text, bad = false) {
+  const el = $('#msg')
+  el.textContent = text || ''
+  el.classList.toggle('bad', !!bad)
+  el.title = text || ''
+}
+
+function slug(text) {
+  return (text || 'model').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'model'
+}
+
+function fmtBytes(n) {
+  if (!n) return ''
+  return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
+}
+
+function ago(t) {
+  const s = Math.max(0, Date.now() / 1000 - t)
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.round(s / 60)} min ago`
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`
+  return new Date(t * 1000).toLocaleDateString()
+}
+
+const selected = () => S.models.find((m) => m.id === S.selectedId) || null
+const active = (m) => m && (m.state === 'queued' || m.state === 'running')
+
+function taskWords(m) {
+  if (m.task === 'rig') return 'Rigging'
+  if (m.task === 'export') return 'Exporting'
+  return 'Making the 3D model'
+}
+
+// ------------------------------------------------------------------ status and history
+function renderStatus() {
+  const box = $('#status')
+  const text = $('#status-text')
+  box.classList.remove('ok', 'busy', 'off')
+  if (!S.online) {
+    box.classList.add('off')
+    text.textContent = inEvani
+      ? 'E.Mesh server is not running: start it with "emesh" in the EVANI.Mesh folder'
+      : 'E.Mesh server is not answering'
+  } else {
+    const s = S.server || {}
+    const card = s.gpu ? s.gpu.replace(/^NVIDIA\s+/i, '').replace(/GeForce\s+/i, '') : 'no graphics card'
+    box.classList.add(s.busy ? 'busy' : 'ok')
+    text.textContent = `${s.busy ? 'Working' : 'Ready'} · ${s.model || s.engine} · ${card}${s.blender ? '' : ' · rigging needs setup'}`
+  }
+  text.title = text.textContent
+}
+
+async function thumb(m) {
+  const key = `${m.id}:${(m.files.prepared || m.files.input || {}).size || 0}`
+  if (S.thumbs.has(key)) return S.thumbs.get(key)
+  const p = T.thumbUrl(m).catch(() => '')
+  S.thumbs.set(key, p)
+  return p
+}
+
+function renderHistory() {
+  const list = $('#hist')
+  $('#hist-count').textContent = S.models.length ? String(S.models.length) : ''
+  if (!S.models.length) {
+    list.innerHTML = '<li class="none">Nothing yet. Pick a picture or describe something, then make it in 3D.</li>'
+    return
+  }
+  const keep = new Map(Array.from(list.children).map((li) => [li.dataset.id, li]))
+  const frag = document.createDocumentFragment()
+  for (const m of S.models) {
+    let li = keep.get(m.id)
+    if (!li) {
+      li = document.createElement('li')
+      li.className = 'item'
+      li.dataset.id = m.id
+      li.innerHTML = '<img alt=""><div class="t"><div class="n"></div><div class="s"></div><div class="mini"><i></i></div></div><button class="x" title="Delete" aria-label="Delete">&times;</button>'
+      li.addEventListener('click', (e) => {
+        if (e.target.closest('.x')) return
+        select(m.id)
+      })
+      li.querySelector('.x').addEventListener('click', (e) => {
+        e.stopPropagation()
+        removeModel(li.dataset.id, li.querySelector('.x'))
+      })
+      thumb(m).then((url) => { if (url) li.querySelector('img').src = url })
+    }
+    li.classList.toggle('on', m.id === S.selectedId)
+    li.querySelector('.n').textContent = m.name
+    li.querySelector('.n').title = m.name
+    const s = li.querySelector('.s')
+    let line = ''
+    if (m.state === 'queued') line = m.queue_position > 1 ? `Waiting (${m.queue_position} in line)` : 'Waiting for the graphics card'
+    else if (m.state === 'running') line = `${taskWords(m)}: ${Math.round(m.progress * 100)}%`
+    else if (m.state === 'failed') line = m.has_model ? `${m.task === 'rig' ? 'Rigging' : 'Export'} failed` : 'Failed'
+    else if (m.state === 'cancelled') line = m.has_model ? 'Ready' : 'Cancelled'
+    else line = `${m.files.rigged ? 'Animated' : 'Ready'} · ${ago(m.finished || m.created)}`
+    s.textContent = line
+    s.title = m.error || line
+    s.classList.toggle('bad', m.state === 'failed')
+    const bar = li.querySelector('.mini')
+    bar.hidden = !active(m)
+    bar.querySelector('i').style.width = `${Math.round((m.progress || 0) * 100)}%`
+    li.querySelector('.x').hidden = active(m)
+    frag.appendChild(li)
+  }
+  list.replaceChildren(frag)
+}
+
+async function removeModel(id, btn) {
+  if (S.deleteArmed !== id) {
+    S.deleteArmed = id
+    btn.textContent = 'Delete?'
+    btn.style.fontSize = '12px'
+    setTimeout(() => {
+      if (S.deleteArmed === id) {
+        S.deleteArmed = null
+        btn.innerHTML = '&times;'
+        btn.style.fontSize = ''
+      }
+    }, 3000)
+    return
+  }
+  S.deleteArmed = null
+  const m = S.models.find((x) => x.id === id)
+  if (!m) return
+  try {
+    await T.remove(m)
+    if (S.selectedId === id) {
+      S.selectedId = null
+      S.loadedKey = null
+      viewer.clear()
+    }
+    await refresh()
+  } catch (e) {
+    msg(e.message, true)
+  }
+}
+
+// ------------------------------------------------------------------ selection and viewer
+function select(id) {
+  S.selectedId = id
+  S.loadedKey = null
+  renderHistory()
+  renderSelected()
+}
+
+function wantedKind(m) {
+  return S.viewKind === 'rigged' && m.files.rigged ? 'rigged' : 'glb'
+}
+
+async function renderSelected() {
+  const m = selected()
+  const busy = $('#busy')
+  $('#empty').hidden = !!(m && (m.has_model || active(m)))
+  if (!m) {
+    busy.hidden = true
+    renderActions(null)
+    return
+  }
+  if (active(m) && (m.task === 'generate' || !m.has_model)) {
+    busy.hidden = false
+    $('#busy-stage').textContent = m.state === 'queued'
+      ? (m.queue_position > 1 ? `Waiting for the graphics card (${m.queue_position} in line)` : 'Waiting for the graphics card')
+      : m.stage || taskWords(m)
+    $('#busy-stage').title = $('#busy-stage').textContent
+    $('#busy-bar').style.width = `${Math.round(m.progress * 100)}%`
+    $('#busy-pct').textContent = `${Math.round(m.progress * 100)}%`
+    const url = await thumb(m)
+    if (url && $('#busy-img').getAttribute('src') !== url) $('#busy-img').src = url
+  } else {
+    busy.hidden = true
+  }
+  if (m.state === 'failed' && !m.has_model) msg(`That one failed: ${m.error || 'unknown error'}`, true)
+  if (m.has_model) {
+    const kind = wantedKind(m)
+    const f = m.files[kind]
+    const key = `${m.id}:${kind}:${f && f.size}`
+    if (f && key !== S.loadedKey && !S.loading) {
+      S.loading = true
+      try {
+        const buf = await T.loadFile(m, kind)
+        const stats = await viewer.loadArrayBuffer(buf)
+        S.loadedKey = key
+        S.stats = stats
+        S.paused = false
+        renderAnim(stats)
+        renderStats(m, stats)
+      } catch (e) {
+        msg(`Could not show the model: ${e.message}`, true)
+      } finally {
+        S.loading = false
+      }
+    }
+  }
+  renderActions(m)
+}
+
+function renderStats(m, stats) {
+  const glb = (m.result && m.result.generate && m.result.generate.glb) || {}
+  const parts = []
+  if (stats) parts.push(`${stats.triangles.toLocaleString()} triangles`)
+  if (stats && stats.textured) parts.push(glb.has_metal_rough_texture ? 'PBR textures' : 'textured')
+  if (m.result && m.result.generate && m.result.generate.seconds) parts.push(`made in ${Math.round(m.result.generate.seconds)} s`)
+  $('#stats').textContent = parts.join(' · ')
+}
+
+function renderAnim(stats) {
+  const anim = $('#anim')
+  const m = selected()
+  const hasRig = !!(m && m.files.rigged)
+  anim.hidden = !hasRig
+  $$('#which .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.w === wantedKind(m || { files: {} })))
+  const clip = $('#clip')
+  clip.replaceChildren(...(stats ? stats.clips : []).map((n) => new Option(n, n)))
+  const showingClips = stats && stats.clips.length > 0
+  clip.hidden = !showingClips
+  $('#play').hidden = !showingClips
+  $('#bones').hidden = !showingClips
+  if (showingClips) {
+    viewer.play(stats.clips[0])
+    $('#play').textContent = 'Pause'
+  }
+}
+
+function renderActions(m) {
+  const ready = !!(m && m.has_model)
+  const busy = active(m)
+  for (const b of $$('[data-dl]')) {
+    const kind = b.dataset.dl
+    const have = !!(m && m.files[kind])
+    const making = busy && m.task === 'export' && (m.settings._task_opts || {}).format === EXPORT_OF[kind]
+    if (kind === 'glb') {
+      b.disabled = !ready
+      b.textContent = LABEL[kind]
+    } else if (kind === 'rigged') {
+      b.disabled = !have
+      b.textContent = LABEL[kind]
+    } else {
+      const needsRig = kind === 'rigfbx' && !(m && m.files.rigged)
+      b.disabled = !ready || needsRig || (busy && !have)
+      b.textContent = have ? LABEL[kind] : making ? 'Making…' : `Make ${LABEL[kind]}`
+    }
+    b.title = have ? `Download ${LABEL[kind]} (${fmtBytes(m.files[kind].size)})` : b.textContent
+  }
+  const rig = $('#rig')
+  rig.disabled = !ready || busy || !S.server || !S.server.blender
+  rig.textContent = busy && m.task === 'rig' ? `Rigging… ${Math.round(m.progress * 100)}%` : m && m.files.rigged ? 'Rig again' : 'Rig and animate'
+  rig.title = S.server && !S.server.blender ? 'Rigging needs Blender: run "emesh setup"' : 'Adds a skeleton and preset animations (for characters)'
+  if (m && m.state === 'failed' && m.has_model && m.error) msg(`${m.task === 'rig' ? 'Rigging' : 'Export'} failed: ${m.error}`, true)
+}
+
+// ------------------------------------------------------------------ input
+function setPending(p) {
+  S.pending = p
+  $('#go').disabled = !p || !S.online
+  $('#selected').hidden = !p
+  if (p) {
+    $('#selected-img').src = p.url || ''
+    $('#selected-name').textContent = p.kind === 'file' ? p.file.name || 'Pasted picture' : p.pic.name
+    $('#selected-name').title = $('#selected-name').textContent
+  }
+  $$('.pic').forEach((el) => el.classList.toggle('on', !!(p && p.kind === 'pic' && el.dataset.path === p.pic.path)))
+}
+
+function opts(name) {
+  return {
+    quality: S.quality,
+    textureSize: Number($('#texture').value),
+    seed: Math.max(0, Number($('#seed').value) || 0),
+    name,
+  }
+}
+
+async function takeFile(file) {
+  if (!file || !/^image\/(png|jpeg|webp)$/.test(file.type)) {
+    msg('Please use a PNG, JPG or WebP picture.', true)
+    return
+  }
+  if (!T.canUpload) {
+    // The Evani tab can't hand bytes to the server: offer to save it into the project, then it shows in the list.
+    $('#drop-note').hidden = false
+    $('#drop-note').innerHTML = ''
+    const t = document.createElement('div')
+    t.textContent = 'In Evani the picture has to be in this project first. Save it into the project’s inbox folder (make one if needed); it then shows below.'
+    const b = document.createElement('button')
+    b.className = 'btn'
+    b.style.marginTop = '6px'
+    b.textContent = 'Save into the project…'
+    b.addEventListener('click', async () => {
+      try {
+        const r = await window.evani.files.save({ name: file.name || 'picture.png', data: file, mime: file.type })
+        if (r && r.saved) {
+          $('#drop-note').hidden = true
+          await loadPictures(r.name)
+        }
+      } catch (e) {
+        msg(e.message, true)
+      }
+    })
+    $('#drop-note').append(t, b)
+    return
+  }
+  setPending({ kind: 'file', file, url: URL.createObjectURL(file) })
+  msg('')
+}
+
+async function loadPictures(autoPick) {
+  const box = $('#pics')
+  $('#pics-title').textContent = inEvani ? 'Pictures in this project' : 'Pictures in the E.Mesh inbox folder'
+  let pics = []
+  try {
+    pics = await T.listPictures()
+  } catch (e) {
+    pics = []
+  }
+  if (!pics.length) {
+    box.innerHTML = `<div class="none">${inEvani ? 'No pictures in this project yet. Make one from text, or put pictures in an inbox folder.' : 'Drop pictures in the inbox folder of EVANI.Mesh to see them here.'}</div>`
+    return
+  }
+  box.replaceChildren()
+  for (const pic of pics) {
+    const b = document.createElement('button')
+    b.className = 'pic'
+    b.dataset.path = pic.path
+    b.title = `${pic.folder}/${pic.name}`
+    b.innerHTML = '<img alt="" loading="lazy"><span class="nm"></span>'
+    b.querySelector('.nm').textContent = pic.name
+    box.appendChild(b)
+    Promise.resolve(T.pictureUrl(pic)).then((url) => { b.querySelector('img').src = url; b._url = url }).catch(() => {})
+    b.addEventListener('click', async () => {
+      const url = b._url || (await T.pictureUrl(pic))
+      setPending({ kind: 'pic', pic, url })
+    })
+    if (autoPick && pic.name === autoPick) b.click()
+  }
+  if (S.pending && S.pending.kind === 'pic') setPending(S.pending)
+}
+
+async function go() {
+  const p = S.pending
+  if (!p) return
+  $('#go').disabled = true
+  msg('Sending to the graphics card…')
+  try {
+    let created
+    if (p.kind === 'file') created = await T.submitUpload(p.file, opts(p.file.name.replace(/\.[^.]+$/, '')))
+    else created = await T.submitPicture(p.pic, opts(p.pic.name.replace(/\.[^.]+$/, '')))
+    const id = created.id || created.model
+    msg('')
+    await refresh()
+    if (id) select(id)
+  } catch (e) {
+    msg(e.message, true)
+  } finally {
+    $('#go').disabled = !S.pending || !S.online
+  }
+}
+
+async function promptGo() {
+  const text = $('#prompt').value.trim()
+  if (!text) {
+    msg('Describe what you want first.', true)
+    return
+  }
+  if (!T.canPrompt) {
+    msg('Text prompts use Evani’s image maker: open the E.Mesh tab inside Evani.App for this.', true)
+    return
+  }
+  if (S.promptBusy) return
+  S.promptBusy = true
+  const btn = $('#prompt-go')
+  btn.disabled = true
+  btn.textContent = 'Evani is drawing the picture…'
+  msg('')
+  try {
+    const pic = await T.generatePicture(text)
+    const url = await T.pictureUrl(pic)
+    $('#prompt-pic').hidden = false
+    $('#prompt-img').src = url
+    btn.textContent = 'Sending to the graphics card…'
+    const created = await T.submitPicture(pic, opts(text.slice(0, 40)))
+    await refresh()
+    if (created.model) select(created.model)
+    loadPictures()
+  } catch (e) {
+    const code = e && (e.code || (e.data && e.data.reason))
+    msg(code === -32007 ? 'Click the button again: Evani needs a fresh click to make a picture.' : `The picture could not be made: ${e.message}`, true)
+  } finally {
+    S.promptBusy = false
+    btn.disabled = false
+    btn.textContent = 'Make picture, then 3D'
+  }
+}
+
+// ------------------------------------------------------------------ polling
+async function refresh() {
+  const h = await T.health()
+  S.online = h.ok
+  S.server = h.server || S.server
+  if (h.ok) {
+    try {
+      S.models = await T.listModels()
+    } catch (e) {
+      /* keep the last list */
+    }
+  }
+  if (!S.selectedId && S.models.length) S.selectedId = S.models[0].id
+  renderStatus()
+  renderHistory()
+  renderSelected()
+  $('#go').disabled = !S.pending || !S.online
+}
+
+function wire() {
+  $$('.create > .seg .seg-btn').forEach((b) => b.addEventListener('click', () => {
+    $$('.create > .seg .seg-btn').forEach((x) => x.classList.toggle('on', x === b))
+    $('.src-picture').hidden = b.dataset.src !== 'picture'
+    $('.src-text').hidden = b.dataset.src !== 'text'
+    $('#go').hidden = b.dataset.src !== 'picture'
+    $('#selected').hidden = b.dataset.src !== 'picture' || !S.pending
+  }))
+  $$('#quality .seg-btn').forEach((b) => b.addEventListener('click', () => {
+    S.quality = b.dataset.q
+    $$('#quality .seg-btn').forEach((x) => x.classList.toggle('on', x === b))
+  }))
+  $('#dice').addEventListener('click', () => { $('#seed').value = String(Math.floor(Math.random() * 1e6)) })
+  $('#go').addEventListener('click', go)
+  $('#prompt-go').addEventListener('click', promptGo)
+  $('#pics-refresh').addEventListener('click', () => loadPictures())
+
+  const drop = $('#drop')
+  const file = $('#file')
+  if (T.canUpload) {
+    $('#pick').addEventListener('click', (e) => { e.stopPropagation(); file.click() })
+    drop.addEventListener('click', () => file.click())
+    drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') file.click() })
+    file.addEventListener('change', () => takeFile(file.files[0]))
+  } else {
+    drop.classList.add('off')
+    drop.querySelector('strong').textContent = 'Pick a picture below'
+    drop.querySelector('.drop-inner span').textContent = 'or make one from text in the Text tab'
+    drop.querySelector('.hint').textContent = 'Pictures from this project show below: Evani’s pictures, and any you put in an inbox folder.'
+  }
+  ;['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over') }))
+  ;['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')))
+  drop.addEventListener('drop', (e) => { e.preventDefault(); takeFile(e.dataTransfer.files[0]) })
+  window.addEventListener('dragover', (e) => e.preventDefault())
+  window.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) takeFile(e.dataTransfer.files[0]) })
+  window.addEventListener('paste', (e) => {
+    const item = Array.from(e.clipboardData ? e.clipboardData.items : []).find((i) => i.type.startsWith('image/'))
+    if (item) takeFile(item.getAsFile())
+  })
+
+  $$('#mode .seg-btn').forEach((b) => b.addEventListener('click', () => {
+    $$('#mode .seg-btn').forEach((x) => x.classList.toggle('on', x === b))
+    viewer.setMode(b.dataset.m)
+  }))
+  $('#spin').addEventListener('click', () => {
+    const on = $('#spin').getAttribute('aria-pressed') !== 'true'
+    $('#spin').setAttribute('aria-pressed', String(on))
+    viewer.setAutoRotate(on)
+  })
+  $('#refit').addEventListener('click', () => viewer.frame())
+  $('#busy-cancel').addEventListener('click', async () => {
+    const m = selected()
+    if (m) {
+      try { await T.cancel(m) } catch (e) { msg(e.message, true) }
+      refresh()
+    }
+  })
+  $('#clip').addEventListener('change', () => { viewer.play($('#clip').value); S.paused = false; $('#play').textContent = 'Pause' })
+  $('#play').addEventListener('click', () => {
+    S.paused = !S.paused
+    viewer.pause(S.paused)
+    $('#play').textContent = S.paused ? 'Play' : 'Pause'
+  })
+  $('#bones').addEventListener('click', () => {
+    const on = $('#bones').getAttribute('aria-pressed') !== 'true'
+    $('#bones').setAttribute('aria-pressed', String(on))
+    viewer.showSkeleton(on)
+  })
+  $$('#which .seg-btn').forEach((b) => b.addEventListener('click', () => {
+    S.viewKind = b.dataset.w
+    S.loadedKey = null
+    renderSelected()
+  }))
+  $('#rig').addEventListener('click', async () => {
+    const m = selected()
+    if (!m) return
+    try {
+      msg('Rigging takes a minute or two: a skeleton is fitted and the preset animations are added.')
+      S.viewKind = 'rigged'
+      await T.rig(m, 'humanoid')
+      refresh()
+    } catch (e) {
+      msg(e.message, true)
+    }
+  })
+  for (const b of $$('[data-dl]')) {
+    b.addEventListener('click', async () => {
+      const m = selected()
+      if (!m) return
+      const kind = b.dataset.dl
+      if (m.files[kind]) {
+        try {
+          await T.download(m, kind, `${slug(m.name)}-${FILE_NAMES[kind]}`)
+        } catch (e) {
+          msg(e.message, true)
+        }
+        return
+      }
+      if (EXPORT_OF[kind]) {
+        try {
+          await T.exportFormat(m, EXPORT_OF[kind])
+          msg(`Making the ${LABEL[kind]} file; the button turns into a download when it is ready.`)
+          refresh()
+        } catch (e) {
+          msg(e.message, true)
+        }
+      }
+    })
+  }
+}
+
+async function start() {
+  viewer = new Viewer($('#viewer'), {})
+  window.__emesh = { viewer, state: S, transport: T } // for headless checks
+  wire()
+  if (inEvani) {
+    try {
+      const env = await window.evani.env()
+      document.documentElement.classList.toggle('light', env.theme === 'light')
+      window.evani.on('theme', ({ theme }) => document.documentElement.classList.toggle('light', theme === 'light'))
+    } catch (e) { /* default theme */ }
+    $('#prompt-hint').textContent = 'Evani’s image maker (your ChatGPT plan) draws the picture, then this PC turns it into 3D.'
+  } else {
+    $('#prompt-hint').textContent = 'Text prompts use Evani’s image maker: open the E.Mesh tab inside Evani.App to use them. Here, use a picture.'
+  }
+  try {
+    await T.init()
+  } catch (e) { /* shown by the status pill */ }
+  await refresh()
+  loadPictures()
+  setInterval(refresh, 1500)
+}
+
+start()
