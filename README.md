@@ -170,8 +170,13 @@ what it shows.
 - The pictures must really show the same object: the same colours and parts, each on a plain background. The model
   isn't told which angle each picture shows. It works that out itself, as it does for one picture. Pictures that
   disagree (a different number of masts, say) give a blurred mix.
-- Hidden sides get better: a back or top that one picture can't show comes from another picture rather than a guess.
-  Thin parts don't get thinner, because the grid size stays the same.
+- Sides one picture can't show come from another picture rather than a guess. Thin parts don't get thinner,
+  because the grid size stays the same.
+- What it gave on the pirate ship (December 2026, 4 pictures made with Evani's image maker): a cleaner hull and
+  colours closer to the pictures than the original side-on picture, but no clear gain over one good three-quarter
+  picture, and the sails came out slightly lumpier where the pictures disagreed. It took about twice as long
+  (78 minutes on a busy PC) and used no more graphics memory (5.3 GB peak). Start with one good three-quarter picture;
+  add angles when an important side is hidden in it.
 - The picture projection (colour touch-up) uses the main picture only.
 
 ### How the Evani tab reaches the server
