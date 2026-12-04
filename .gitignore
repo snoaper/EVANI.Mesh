@@ -29,3 +29,8 @@ node_modules/
 
 # Pictures made by Evani's image maker for text prompts (inputs, not source)
 generated-images/
+
+# Meshy animation library: the owner's own downloads, large; only the list and the note are tracked
+library/animations/meshy/*
+!library/animations/meshy/manifest.json
+!library/animations/meshy/README.md
