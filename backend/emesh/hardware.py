@@ -42,6 +42,9 @@ class Verdict:
     tier: dict | None                    # the spec tier the biggest card falls in (None when it falls short)
     card: str | None
     summary: str
+    # One entry per need (keys in SPEC["label_order"]): {"ok": True/False/None (not checked), "detail": plain words
+    # about this PC}. The tab's requirements table shows these beside each need's label.
+    checks: dict[str, dict] = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -146,34 +149,58 @@ def tier_for(vram_mb: int) -> dict | None:
 
 def check(r: Reading) -> Verdict:
     problems: list[str] = []
+    checks: dict[str, dict] = {}
     g, ram, win = SPEC["gpu"], SPEC["ram"], SPEC["windows"]
 
-    if r.system != "Windows" or (r.windows_build or 0) < win["min_build"]:
-        now = "Windows 10" if r.system == "Windows" else r.system or "another system"
+    def note(key: str, ok: bool | None, detail: str) -> None:
+        checks[key] = {"ok": ok, "detail": detail}
+
+    is_win11 = r.system == "Windows" and (r.windows_build or 0) >= win["min_build"]
+    now = ("Windows 11" if is_win11 else "Windows 10") if r.system == "Windows" else r.system or "another system"
+    if not is_win11:
         problems.append(f"{win['words']} (this PC runs {now})")
+    note("windows", is_win11, f"this PC runs {now}")
 
     best = max(r.cards, key=lambda c: c.vram_total_mb) if r.cards else None
     tier = None
     if not best:
         problems.append(f"an NVIDIA graphics card with at least {g['min_vram_words']} of memory (none was found)")
+        note("gpu", False, "none was found")
+        note("driver", None, "no NVIDIA card to check")
     else:
         gb = best.vram_total_mb / 1024
         if best.vram_total_mb < g["min_vram_mb"]:
             problems.append(f"an NVIDIA graphics card with at least {g['min_vram_words']} of memory "
                             f"(the {best.name} has {gb:.0f} GB)")
+            note("gpu", False, f"the {best.name} has {gb:.0f} GB")
         else:
             tier = tier_for(best.vram_total_mb)
+            note("gpu", True, f"the {best.name} has {gb:.0f} GB")
         if best.driver and _version(best.driver) < _version(g["min_driver"]):
             problems.append(f"{g['min_driver_words']} (this one is {best.driver})")
+            note("driver", False, f"this one is {best.driver}")
+        else:
+            note("driver", True if best.driver else None,
+                 f"this one is {best.driver}" if best.driver else "couldn't read the driver version")
 
     if r.ram_total_mb is None or r.ram_total_mb < ram["min_total_mb"]:
         has = f"this PC has {r.ram_total_mb / 1024:.0f} GB" if r.ram_total_mb else "couldn't read how much this PC has"
         problems.append(f"at least {ram['words']} of memory (RAM) ({has})")
+        note("ram", False, has)
+    else:
+        note("ram", True, f"this PC has {r.ram_total_mb / 1024:.0f} GB")
 
+    short = []
     for drive, need in sorted(r.needs_gb.items()):
         free = r.disk_free_gb.get(drive, 0.0)
         if free < need:
             problems.append(f"{need:.0f} GB of free disk space on {drive} ({free:.0f} GB free)")
+            short.append(f"{drive} needs {need:.0f} GB and has {free:.0f} GB free")
+    if short:
+        note("disk", False, "; ".join(short))
+    else:
+        note("disk", True, "; ".join(f"{d} has {r.disk_free_gb.get(d, 0.0):.0f} GB free" for d in sorted(r.needs_gb))
+             or "enough room")
 
     ok = not problems
     card = best.name if best else None
@@ -182,7 +209,7 @@ def check(r: Reading) -> Verdict:
                    f"{r.ram_total_mb / 1024:.0f} GB RAM. {tier['note']}.")
     else:
         summary = "This PC can't run E.Mesh: it needs " + "; ".join(problems) + "."
-    return Verdict(ok=ok, problems=problems, tier=tier if ok else None, card=card, summary=summary)
+    return Verdict(ok=ok, problems=problems, tier=tier if ok else None, card=card, summary=summary, checks=checks)
 
 
 def check_this_pc(models_dir: Path | None = None) -> Verdict:

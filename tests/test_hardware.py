@@ -83,6 +83,20 @@ def test_every_shortfall_is_listed():
     assert len(v.problems) == 4
 
 
+def test_checks_give_one_entry_per_need_for_the_tab_table():
+    v = hardware.check(pc())
+    assert list(v.checks) == SPEC["label_order"] or set(v.checks) == set(SPEC["label_order"])
+    assert all(c["ok"] is True for c in v.checks.values())
+    assert v.checks["gpu"]["detail"] == "the NVIDIA GeForce RTX 4060 Ti has 8 GB"
+    assert v.checks["ram"]["detail"] == "this PC has 64 GB"
+    bad = hardware.check(pc(cards=(), ram_mb=8192, build=19045, free={"C:": 5.0})).checks
+    assert [k for k, c in bad.items() if c["ok"] is False] == ["windows", "gpu", "ram", "disk"]
+    assert bad["driver"] == {"ok": None, "detail": "no NVIDIA card to check"}
+    assert bad["disk"]["detail"] == f"C: needs {NEW_INSTALL['C:']} GB and has 5 GB free"
+    old = hardware.check(pc(cards=(("NVIDIA GeForce RTX 3060", 12288, "511.79"),))).checks
+    assert old["driver"] == {"ok": False, "detail": "this one is 511.79"}
+
+
 @pytest.mark.parametrize("vram,quality,low", [(8188, "standard", True), (12288, "standard", True),
                                               (16384, "high", True), (24576, "high", False)])
 def test_tiers_follow_the_spec(vram, quality, low):

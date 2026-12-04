@@ -13,12 +13,14 @@
     <div class="brand"><span class="logo" aria-hidden="true">&#9650;</span> E.Mesh</div>
     <h1 id="gate-title">Checking this PC&hellip;</h1>
     <p id="gate-text">E.Mesh makes 3D models on this PC&rsquo;s own graphics card, so it first checks the card and memory.</p>
-    <ul class="gate-problems" id="gate-problems"></ul>
-    <div class="gate-needs" id="gate-needs-box" hidden>
-      <div class="lbl">What E.Mesh needs</div>
-      <ul id="gate-needs"></ul>
+    <table class="gate-needs" id="gate-needs-box" hidden>
+      <thead><tr><th class="mark" aria-label="Result"></th><th>What E.Mesh needs</th><th>This PC</th></tr></thead>
+      <tbody id="gate-needs"></tbody>
+    </table>
+    <div class="gate-foot" id="gate-foot" hidden>
+      <button class="btn" id="gate-again">Check again</button>
+      <span class="gate-hint" id="gate-hint"></span>
     </div>
-    <button class="btn" id="gate-again" hidden>Check again</button>
   </div>
 </div>
 <div class="app" id="app">

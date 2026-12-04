@@ -2,7 +2,7 @@
 import { Viewer } from './viewer.js'
 import { HttpTransport } from './transport-http.js'
 import { EvaniTransport } from './transport-evani.js'
-import { checkTab, needsList } from './hardware.js'
+import { checkTab } from './hardware.js'
 
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => Array.from(document.querySelectorAll(s))
@@ -631,9 +631,10 @@ function wire() {
 async function hardwareGate() {
   $('#app').hidden = true
   $('#gate').hidden = false
-  $('#gate-again').hidden = true
+  $('#gate-foot').hidden = true
+  $('#gate-needs-box').hidden = true
   $('#gate-title').textContent = 'Checking this PC…'
-  $('#gate-problems').replaceChildren()
+  $('#gate-text').textContent = 'E.Mesh makes 3D models on this PC’s own graphics card, so it first checks the card and memory.'
   const v = await checkTab(T.status, (name, args) => window.evani.callTool(name, args))
   window.__emesh = { state: S, gate: v } // for headless checks
   if (v.state === 'ok') {
@@ -641,18 +642,40 @@ async function hardwareGate() {
     $('#app').hidden = false
     return true
   }
-  $('#gate-needs').replaceChildren(...needsList().map((n) => Object.assign(document.createElement('li'), { textContent: n })))
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: text } : {})
+  const MARK = { ok: '✓', missing: '✗', unchecked: '–' }
+  const SAY = { ok: 'has it', missing: 'missing', unchecked: 'not checked here' }
+  const keep = (s) => s.replace(/(\d) (GB)/g, '$1 $2') // "5 GB" never splits over two lines
+  $('#gate-needs').replaceChildren(...v.rows.map((r) => {
+    const tr = el('tr', r.mark)
+    const mark = el('td', 'mark', MARK[r.mark])
+    mark.title = SAY[r.mark]
+    mark.setAttribute('aria-label', SAY[r.mark])
+    const need = el('td', 'need', keep(r.label))
+    if (r.sub) need.append(el('span', 'sub', keep(r.sub)))
+    tr.append(mark, need, el('td', 'pc', keep(r.detail)))
+    return tr
+  }))
   $('#gate-needs-box').hidden = false
+  $('#gate-foot').hidden = false
   if (v.state === 'cant') {
+    const n = v.rows.filter((r) => r.mark === 'missing').length
     $('#gate-title').textContent = 'This PC can’t run E.Mesh'
-    $('#gate-text').textContent = 'E.Mesh makes 3D models on this PC’s own graphics card. This PC is missing:'
-    $('#gate-problems').replaceChildren(...v.problems.map((p) => Object.assign(document.createElement('li'), { textContent: p.charAt(0).toUpperCase() + p.slice(1) })))
+    $('#gate-text').textContent = n
+      ? `E.Mesh makes 3D models on this PC’s own graphics card. This PC is missing ${n === 1 ? 'one thing it needs' : `${n} things it needs`}, marked ✗ below.`
+      : 'E.Mesh makes 3D models on this PC’s own graphics card, and its server found that this PC can’t run it.'
+    $('#gate-hint').textContent = 'After a change to this PC, check again.'
   } else {
     $('#gate-title').textContent = 'E.Mesh needs to check this PC first'
-    $('#gate-text').textContent = v.code === -32002 || v.code === -32001
-      ? 'Allow this tab to “see how busy this computer is” in Evani.App (Settings › Tabs › E.Mesh). E.Mesh reads the graphics card and memory from it and only opens on a PC that can run it.'
-      : 'The hardware check did not answer, so E.Mesh stays closed for now.'
-    $('#gate-again').hidden = false
+    if (v.code === -32002 || v.code === -32001) {
+      $('#gate-text').replaceChildren(
+        'Allow this tab to “see how busy this computer is” in Evani.App (',
+        el('span', 'nowrap', 'Settings › Tabs › E.Mesh'),
+        '). E.Mesh reads the graphics card and memory from it and only opens on a PC that can run it.')
+    } else {
+      $('#gate-text').textContent = 'The hardware check did not answer, so E.Mesh stays closed for now.'
+    }
+    $('#gate-hint').textContent = ''
   }
   return false
 }

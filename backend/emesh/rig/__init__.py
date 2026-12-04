@@ -58,8 +58,67 @@ def fix_sides(points: dict) -> dict:
     return points
 
 
-def draw_joints(front: Path, points_px: dict, out: Path) -> None:
-    from PIL import Image, ImageDraw
+FACE = ["nose", "left_eye", "right_eye", "left_ear", "right_ear"]
+
+
+def _run_width(alpha, u: float, v: float) -> int:
+    """Width in pixels of the solid run of the model's outline through (u, v) on the front picture."""
+    w, h = alpha.size
+    y = min(max(int(round(v)), 0), h - 1)
+    x = min(max(int(round(u)), 0), w - 1)
+    px = alpha.load()
+    if px[x, y] < 128:
+        return 0
+    a = b = x
+    while a > 0 and px[a - 1, y] >= 128:
+        a -= 1
+    while b < w - 1 and px[b + 1, y] >= 128:
+        b += 1
+    return b - a + 1
+
+
+def face_check(points_px: dict, front: Path) -> tuple[bool, str]:
+    """Do the face points look like a face? The pose finder is trained on people: on a cartoon or robot face it
+    can put the eyes and ears in a bunch around the mouth. Plausible: eyes at least a quarter of the head's width
+    apart (the width measured on the outline at eye height), the nose between them, and each ear (when found)
+    further out than the eye on its side."""
+    from PIL import Image
+    p = points_px
+    if any(k not in p for k in FACE[:3]):
+        return False, "no face points"
+    le, re_, nose = p["left_eye"], p["right_eye"], p["nose"]
+    if min(le[2], re_[2], nose[2]) < MIN_SCORE:
+        return False, "face points unsure"
+    alpha = Image.open(front).convert("RGBA").getchannel("A")
+    width = _run_width(alpha, nose[0], (le[1] + re_[1]) / 2)
+    gap = abs(le[0] - re_[0])
+    if width and gap < 0.25 * width:
+        return False, f"eyes {gap:.0f} px apart on a head {width} px wide"
+    if not min(le[0], re_[0]) <= nose[0] <= max(le[0], re_[0]):
+        return False, "nose not between the eyes"
+    for side, eye in (("left", le), ("right", re_)):
+        ear = p.get(f"{side}_ear")
+        if ear and ear[2] >= MIN_SCORE and abs(ear[0] - nose[0]) <= abs(eye[0] - nose[0]):
+            return False, f"{side} ear inside the eyes"
+    return True, "face points agree"
+
+
+def head_from_outline(world: dict, meta: dict) -> list:
+    """Where the head's middle is when the face points can't be trusted: over the shoulders, a little under
+    half way from the shoulders to the top of the model (about nose height on a person)."""
+    sh_x = (world["left_shoulder"][0] + world["right_shoulder"][0]) / 2
+    sh_z = (world["left_shoulder"][1] + world["right_shoulder"][1]) / 2
+    return [sh_x, sh_z + 0.45 * (meta["bbox_max"][2] - sh_z), 0.0]
+
+
+SIDE_COLOUR = {"left": (255, 179, 92), "right": (122, 167, 255), "": (255, 255, 255)}
+GREY = (150, 156, 168)
+
+
+def draw_joints(front: Path, points_px: dict, out: Path, unused: dict | None = None) -> None:
+    """The joints on the front picture. Solid dot: a joint rigging used. Ring in its side's colour: a joint the
+    pose finder was unsure of (score under MIN_SCORE). Grey ring: a point found but not used (see face_check)."""
+    from PIL import Image, ImageDraw, ImageFont
     im = Image.open(front).convert("RGBA")
     bg = Image.new("RGBA", im.size, (40, 44, 52, 255))
     bg.alpha_composite(im)
@@ -70,9 +129,37 @@ def draw_joints(front: Path, points_px: dict, out: Path) -> None:
              ("left_knee", "left_ankle"), ("right_hip", "right_knee"), ("right_knee", "right_ankle")]
     for a, b in bones:
         d.line([tuple(points_px[a][:2]), tuple(points_px[b][:2])], fill=(90, 209, 168, 255), width=3)
+    for name, (x, y, _s) in (unused or {}).items():
+        d.ellipse([x - 5, y - 5, x + 5, y + 5], outline=GREY + (255,), width=2)
+    unsure = False
     for name, (x, y, s) in points_px.items():
-        col = (255, 179, 92, 255) if name.startswith("left") else (122, 167, 255, 255) if name.startswith("right") else (255, 255, 255, 255)
-        d.ellipse([x - 5, y - 5, x + 5, y + 5], fill=col)
+        col = SIDE_COLOUR[name.split("_")[0] if name.split("_")[0] in ("left", "right") else ""] + (255,)
+        if s < MIN_SCORE:
+            unsure = True
+            d.ellipse([x - 6, y - 6, x + 6, y + 6], outline=col, width=3)
+        else:
+            d.ellipse([x - 5, y - 5, x + 5, y + 5], fill=col)
+    # A one-line key along the bottom, only for the kinds of mark this picture has.
+    try:
+        font = ImageFont.load_default(size=max(12, im.size[1] // 48))
+    except TypeError:  # older Pillow
+        font = ImageFont.load_default()
+    keys = [("dot", (255, 255, 255), "joint used")]
+    if unsure:
+        keys.append(("ring", (255, 255, 255), f"unsure (score under {MIN_SCORE})"))
+    if unused:
+        keys.append(("ring", GREY, "face point not used"))
+    x, y = 12, im.size[1] - font.size - 14
+    for kind, col, text in keys:
+        r = font.size // 3
+        cy = y + font.size // 2 + 1
+        if kind == "dot":
+            d.ellipse([x, cy - r, x + 2 * r, cy + r], fill=col + (255,))
+        else:
+            d.ellipse([x, cy - r, x + 2 * r, cy + r], outline=col + (255,), width=2)
+        x += 2 * r + 6
+        d.text((x, y), text, fill=(220, 224, 232, 255), font=font)
+        x += int(d.textlength(text, font=font)) + 18
     bg.convert("RGB").save(out)
 
 
@@ -109,6 +196,12 @@ def assess(settings: config.Settings, m, progress=None) -> dict:
         ok, note = plausible(world)
         if ok:
             joints = {"source": "pose", "points": world}
+            face_ok, face_note = face_check(found["points"], front)
+            joints["face"] = face_note
+            if not face_ok:
+                # Keep the found face points for the picture only; the head is placed from the outline instead.
+                joints["face_unused"] = {k: world.pop(k) for k in FACE if k in world}
+                world["nose"] = head_from_outline(world, meta)
     standing = True
     if joints["source"] != "pose":
         lo, hi = meta["bbox_min"], meta["bbox_max"]
@@ -126,7 +219,8 @@ def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
     if not a["standing"]:
         raise NotACharacter(REFUSAL)
     joints, meta, note, front = a["joints"], a["meta"], a["note"], a["front"]
-    (work / "joints.json").write_text(json.dumps(joints, indent=1), encoding="utf-8")
+    (work / "joints.json").write_text(json.dumps({k: v for k, v in joints.items() if k != "face_unused"}, indent=1),
+                                      encoding="utf-8")
 
     progress(0.4, "Fitting the skeleton, skin and animations")
     out = (m.path / "rigged.glb").resolve()
@@ -136,10 +230,18 @@ def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
                        timeout=2400)
     report = json.loads(report_path.read_text(encoding="utf-8"))
     # A picture of where the joints ended up (after any repair), for checking by eye.
+    # Solid: used as found (or placed from the outline); ring: the pose finder's score was low; grey: not used.
     size, ortho = meta["size"], meta["ortho_scale"]
-    px = {k: [(v[0] - meta["center_x"]) / ortho * size + size / 2, size / 2 - (v[2] - meta["center_z"]) / ortho * size, 1.0]
-          for k, v in report["joints"].items()}
-    draw_joints(front, px, work / "joints.png")
+    to_px = lambda x, z: [(x - meta["center_x"]) / ortho * size + size / 2, size / 2 - (z - meta["center_z"]) / ortho * size]
+    found = joints["points"] if joints["source"] == "pose" else {}
+    repaired = set(report.get("repaired", []))
+    def score(k):
+        if k not in found or k == "nose" and "face_unused" in joints or k.split("_")[-1] in repaired:
+            return 1.0  # placed by rigging itself, not by the pose finder
+        return found[k][2]
+    px = {k: to_px(v[0], v[2]) + [score(k)] for k, v in report["joints"].items()}
+    unused = {k: to_px(v[0], v[1]) + [v[2]] for k, v in joints.get("face_unused", {}).items()}
+    draw_joints(front, px, work / "joints.png", unused)
     m.files["rigjoints"] = "rig/joints.png"
     info = export.glb_info(out)
     if not info["skins"] or not info["animations"]:
@@ -147,7 +249,8 @@ def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
     m.files["rigged"] = out.name
     m.files.pop("rigfbx", None)
     progress(1.0, "Rigged")
-    return {"joints_from": report["source"], "repaired": report.get("repaired", []), "pose_note": note, "weights": report.get("weights"),
+    return {"joints_from": report["source"], "repaired": report.get("repaired", []), "pose_note": note,
+            "face_note": joints.get("face"), "weights": report.get("weights"),
             "coverage": report.get("coverage"), "heat_coverage": report.get("heat_coverage"),
             "clips": info["animations"], "joints": info["joints"],
             "bytes": info["bytes"]}

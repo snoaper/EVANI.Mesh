@@ -73,6 +73,8 @@ try {
     if (args.clip) {
       await page.selectOption('#clip', args.clip)
       await page.click('#play') // pause, then scrub to fixed times
+      // Stills of the model only: the viewer's buttons, clip bar and stats would be cut in half by a sheet's crop.
+      await page.addStyleTag({ content: '#viewer .tools, #viewer .stats, #viewer .anim { visibility: hidden !important; }' })
       for (const t of (args.times || '0.1,0.35,0.6,0.85').split(',').map(Number)) {
         await page.evaluate((tt) => {
           const v = window.__emesh.viewer

@@ -58,6 +58,21 @@ def test_split_parts(tmp_path):
     assert b"".join((tmp_path / p).read_bytes() for p in parts) == blob
 
 
+def test_split_parts_follow_a_file_made_again(tmp_path):
+    """Rig again (or a colour match) rewrites a big file: full-size parts keep their size but not their bytes."""
+    big = tmp_path / "rigged.glb"
+    old = bytes(range(256)) * ((PART_BYTES * 3 + 500) // 256)
+    big.write_bytes(old)
+    assert len(split_parts(big)) == 4
+    new = bytes(reversed(range(256))) * ((PART_BYTES * 2 + 900) // 256)
+    big.write_bytes(new)
+    time.sleep(0.01)
+    parts = split_parts(big)
+    assert len(parts) == 3
+    assert b"".join((tmp_path / p).read_bytes() for p in parts) == new
+    assert not (tmp_path / "rigged.glb.part003").exists()  # the leftover from the longer file is gone
+
+
 # ---------------------------------------------------------------- the tab mailbox end to end (stand-in engine)
 def _wait(cond, seconds=120):
     end = time.time() + seconds

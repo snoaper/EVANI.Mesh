@@ -9,6 +9,7 @@ Every folder can be moved with one environment variable (or the same key in emes
   EMESH_PROJECT_ROOTS folders holding Evani projects, ';'-separated; the E.Mesh tab's
                       requests are picked up from projects inside them (default: the repo's parent)
   EMESH_BLENDER       blender.exe used for rigging, animation and FBX (default: <repo>/vendor/blender)
+  EMESH_COLOUR_MATCH  0 to keep each texture exactly as the model baked it (default 1: see colour_match.py)
 """
 from __future__ import annotations
 
@@ -62,6 +63,7 @@ class Settings:
     engine: str = "trellis2"
     quality_default: str = "standard"
     machine: dict = field(default_factory=dict)
+    colour_match: bool = True
 
     @property
     def trellis_dir(self) -> Path:
@@ -101,6 +103,7 @@ def load() -> Settings:
         engine=str(_setting("EMESH_ENGINE", "engine", "trellis2")),
         quality_default=str(local.get("quality_default", "standard")),
         machine=local.get("machine", {}),
+        colour_match=str(_setting("EMESH_COLOUR_MATCH", "colour_match", "1")).strip().lower() not in ("0", "false", "no", "off"),
     )
 
 

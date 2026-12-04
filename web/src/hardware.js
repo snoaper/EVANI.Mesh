@@ -27,22 +27,61 @@ export function parseResourceCheck(text) {
   return { ramGb: Number(ram[1]), gpus }
 }
 
-// → { ok, problems: [plain words], card }
+// The needs, in the order the table shows them. label is the exact wording of the need; every red "missing" line
+// starts with it. Only gpu and ram can be read from Evani's resource check; the rest come from the E.Mesh server's
+// own check while it runs here, and setup checks them all before it installs anything.
+export const NEEDS = SPEC.label_order.map((key) => ({
+  key,
+  label: { gpu: SPEC.gpu.label, driver: SPEC.gpu.driver_label, ram: SPEC.ram.label, windows: SPEC.windows.label, disk: SPEC.disk.label }[key],
+  sub: key === 'disk' ? SPEC.disk.parts_words : '',
+  tab: key === 'gpu' || key === 'ram',
+}))
+const LABEL = Object.fromEntries(NEEDS.map((n) => [n.key, n.label]))
+const missing = (key, detail) => `${LABEL[key]}: ${detail}`
+
+// → { ok, problems: [plain words, each starting with its need's label], checks: { gpu, ram: { ok, detail } }, card }
 export function judge(reading) {
   const g = SPEC.gpu
   const problems = []
+  const checks = {}
   const nvidia = reading.gpus.filter((x) => /nvidia/i.test(x.name))
   const best = nvidia.sort((a, b) => b.vramGb - a.vramGb)[0]
   if (!best) {
     const other = reading.gpus.find((x) => x.name)
-    problems.push(`an NVIDIA graphics card with at least ${g.min_vram_words} of memory (${other ? `this PC has ${other.name}` : 'none was found'})`)
-  } else if (best.vramGb * 1024 < g.min_vram_mb) {
-    problems.push(`an NVIDIA graphics card with at least ${g.min_vram_words} of memory (the ${best.name} has ${Math.round(best.vramGb)} GB)`)
+    checks.gpu = { ok: false, detail: other ? `this PC has ${other.name}` : 'none was found' }
+  } else {
+    checks.gpu = { ok: best.vramGb * 1024 >= g.min_vram_mb, detail: `the ${best.name} has ${Math.round(best.vramGb)} GB` }
   }
-  if (!(reading.ramGb * 1024 >= SPEC.ram.min_total_mb)) {
-    problems.push(`at least ${SPEC.ram.words} of memory (RAM) (this PC has ${Math.round(reading.ramGb)} GB)`)
+  const ramOk = reading.ramGb * 1024 >= SPEC.ram.min_total_mb
+  checks.ram = { ok: ramOk, detail: `this PC has ${Math.round(reading.ramGb)} GB` }
+  for (const key of ['gpu', 'ram']) if (!checks[key].ok) problems.push(missing(key, checks[key].detail))
+  return { ok: problems.length === 0, problems, checks, card: best ? best.name : null }
+}
+
+// The server's verdict, per need. Servers from before per-need checks only sent the problems: sort those by wording.
+function serverChecks(hw) {
+  if (hw.checks && typeof hw.checks === 'object') return hw.checks
+  const checks = {}
+  const kinds = [['driver', /driver/i], ['gpu', /graphics card/i], ['ram', /\(RAM\)/i], ['windows', /windows/i], ['disk', /disk space/i]]
+  for (const p of hw.problems || []) {
+    const kind = kinds.find(([, re]) => re.test(p))
+    if (kind) checks[kind[0]] = { ok: false, detail: (/\(([^()]*)\)\s*$/.exec(p) || [, p])[1] }
   }
-  return { ok: problems.length === 0, problems, card: best ? best.name : null }
+  if (hw.ok) for (const n of NEEDS) checks[n.key] = checks[n.key] || { ok: true, detail: '' }
+  return checks
+}
+
+// One row per need: { key, label, sub, mark: 'ok' | 'missing' | 'unchecked', detail }. A shortfall from either
+// check wins; a need neither check could read says who checks it.
+export function rows(found) {
+  return NEEDS.map((n) => {
+    const seen = found.map((f) => f.checks && f.checks[n.key]).filter((c) => c && typeof c.ok === 'boolean')
+    const bad = seen.find((c) => !c.ok)
+    const good = seen.find((c) => c.ok)
+    if (bad) return { ...n, mark: 'missing', detail: bad.detail }
+    if (good) return { ...n, mark: 'ok', detail: good.detail }
+    return { ...n, mark: 'unchecked', detail: n.tab ? 'not checked yet' : 'setup checks this' }
+  })
 }
 
 // The verdict for the tab: { state: 'ok' | 'cant' | 'unknown', problems, how, card, reason? }.
@@ -66,26 +105,23 @@ export async function checkTab(status, callTool, now = Date.now() / 1000) {
   const s = status && status.server
   const hw = s && s.hardware
   if (hw && typeof hw.ok === 'boolean' && now - (s.alive_at || 0) < 60) {
-    found.push({ how: 'E.Mesh server check', ok: hw.ok, problems: hw.problems || [], card: hw.card || null })
+    found.push({ how: 'E.Mesh server check', ok: hw.ok, checks: serverChecks(hw), card: hw.card || null })
   }
-  if (!found.length) return { state: 'unknown', problems: [], how: 'none', reason, code }
-  const bad = found.filter((f) => !f.ok)
-  const problems = [...new Set(bad.flatMap((f) => f.problems))]
+  if (!found.length) return { state: 'unknown', problems: [], rows: rows([]), how: 'none', reason, code }
+  const table = rows(found)
+  const short = table.filter((r) => r.mark === 'missing')
+  // A server that said no for a reason this table doesn't know still says no.
+  const bad = found.some((f) => !f.ok)
   return {
-    state: bad.length ? 'cant' : 'ok',
-    problems,
+    state: bad || short.length ? 'cant' : 'ok',
+    problems: short.map((r) => missing(r.key, r.detail)),
+    rows: table,
     how: found.map((f) => f.how).join(' + '),
     card: (found.find((f) => f.card) || {}).card || null,
   }
 }
 
-// The full list of needs, for the panel.
+// The labels of all needs, in table order.
 export function needsList() {
-  return [
-    `An NVIDIA graphics card with at least ${SPEC.gpu.min_vram_words} of memory`,
-    `${SPEC.gpu.min_driver_words.charAt(0).toUpperCase()}${SPEC.gpu.min_driver_words.slice(1)}`,
-    `${SPEC.ram.words} of memory (RAM) or more`,
-    SPEC.windows.words,
-    `${SPEC.disk.words.charAt(0).toUpperCase()}${SPEC.disk.words.slice(1)}`,
-  ]
+  return NEEDS.map((n) => n.label)
 }

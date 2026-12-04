@@ -69,7 +69,7 @@ class App:
         """The hardware verdict (hardware_spec.json), worked out once: the tab page shows it."""
         if self._hardware is None:
             v = hardware.check_this_pc(self.settings.models_dir)
-            self._hardware = {"ok": v.ok, "problems": v.problems, "card": v.card,
+            self._hardware = {"ok": v.ok, "problems": v.problems, "card": v.card, "checks": v.checks,
                               "tier": v.tier["words"] if v.tier else None, "summary": v.summary}
         return self._hardware
 
@@ -99,11 +99,17 @@ class App:
         m.files["glb"] = glb.name
         if (m.path / "prepared.png").exists():
             m.files["prepared"] = "prepared.png"
+        colours = {"applied": False, "reason": "switched off (EMESH_COLOUR_MATCH=0)"}
+        if self.settings.colour_match:
+            progress(0.99, "Matching colours to the picture")
+            from . import colour_match
+            colours = colour_match.match(m.path / "prepared.png", [glb])
         info = export.glb_info(glb)
         stats = export.mesh_stats(glb)
         progress(0.995, "Checking whether it is a character")
         self.check_character(m)
         return {"seconds": result.get("seconds"), "peak_vram_mb": result.get("peak_vram_mb"), "glb": info, "mesh": stats,
+                "colour_match": colours,
                 "offline": result.get("offline"), "network_blocked": result.get("network_blocked", [])}
 
     def task_rig(self, m: Model, opts: dict, progress) -> dict:

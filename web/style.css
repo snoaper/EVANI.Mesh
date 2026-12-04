@@ -23,23 +23,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 /* The hardware gate: on a PC that can't run E.Mesh this is all the tab shows. */
 .gate { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; }
-.gate-box { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px 26px; box-shadow: var(--shadow); box-sizing: border-box; overflow-wrap: anywhere; }
+.gate-box { width: min(640px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px 26px; box-shadow: var(--shadow); box-sizing: border-box; overflow-wrap: break-word; }
 .gate-box h1 { font-size: 20px; margin: 14px 0 8px; }
-.gate-box p { color: var(--dim); margin: 0 0 12px; }
-.gate-problems { margin: 0 0 14px; padding-left: 20px; }
-.gate-problems li { color: var(--bad); margin: 4px 0; }
-.gate-needs { border-top: 1px solid var(--line); padding-top: 12px; margin-bottom: 4px; }
-.gate-needs .lbl { color: var(--dim); font-size: 12.5px; margin-bottom: 4px; }
-.gate-needs ul { margin: 0; padding-left: 20px; }
-.gate-needs li { margin: 3px 0; }
-.gate .btn { margin-top: 12px; }
-.gate-needs li { list-style: none; position: relative; }
-.gate-needs ul { padding-left: 22px; }
-.gate-needs .mark { position: absolute; left: -20px; width: 16px; text-align: center; font-weight: 700; }
+.gate-box p { color: var(--dim); margin: 0 0 14px; }
+/* The requirements table: one row per need, its mark, its label and what this PC has. */
+.gate-needs { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.gate-needs th { text-align: left; font-weight: 400; color: var(--dim); font-size: 12.5px; padding: 0 8px 6px 0; border-bottom: 1px solid var(--line); }
+.gate-needs td { vertical-align: top; padding: 7px 8px 7px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.gate-needs tr:last-child td { border-bottom: 0; }
+.gate-needs .mark { width: 24px; padding-right: 4px; text-align: center; font-weight: 700; }
+.gate-needs th:last-child, .gate-needs td.pc { width: 36%; padding-right: 0; }
+.gate-needs .sub { display: block; color: var(--dim); font-size: 12px; margin-top: 2px; }
+.gate-needs .pc { color: var(--dim); }
 .gate-needs .ok .mark { color: var(--accent); }
-.gate-needs .missing .mark { color: var(--bad); }
+.gate-needs .missing td { color: var(--bad); }
+.gate-needs .missing .sub { color: color-mix(in srgb, var(--bad) 75%, var(--dim)); }
 .gate-needs .unchecked .mark { color: var(--dim); }
-.gate-needs .unchecked .why { color: var(--dim); font-size: 12px; }
+.gate-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+.gate-hint { color: var(--dim); font-size: 12.5px; flex: 1 1 200px; min-width: 0; }
+@media (min-width: 1800px) { .gate-box { width: min(760px, 100%); font-size: 16px; } .gate-box h1 { font-size: 23px; } .gate-needs th, .gate-hint { font-size: 14px; } .gate-needs .sub { font-size: 13.5px; } }
 .nowrap { white-space: nowrap; }
 .top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .brand { font-weight: 700; font-size: 18px; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

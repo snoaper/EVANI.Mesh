@@ -79,10 +79,16 @@ def split_parts(path: Path) -> list[str]:
             if not chunk:
                 break
             part = path.with_name(f"{path.name}.part{i:03d}")
-            if not part.exists() or part.stat().st_size != len(chunk):
+            # Compare the bytes, not only the size: a file made again (Rig again, a colour match) keeps its
+            # full-size parts the same size, and a stale part would hand the tab a mix of old and new.
+            if not part.exists() or part.stat().st_size != len(chunk) or part.read_bytes() != chunk:
                 part.write_bytes(chunk)
             names.append(part.name)
             i += 1
+    # Parts left over from a longer earlier version.
+    while (extra := path.with_name(f"{path.name}.part{i:03d}")).exists():
+        extra.unlink()
+        i += 1
     _PARTS_CACHE[key] = names
     return names
 
