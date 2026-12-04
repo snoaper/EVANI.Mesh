@@ -47,6 +47,16 @@ def test_head_from_outline_sits_over_the_shoulders():
     assert x == 0 and abs(z - (0.1 + 0.45 * 0.4)) < 1e-9 and s == 0.0
 
 
+def test_a_knee_near_the_ankle_is_put_half_way():
+    world = {"left_hip": [0.1, 0.0, 0.9], "left_knee": [0.1, -0.42, 0.8], "left_ankle": [0.1, -0.5, 0.9],
+             "right_hip": [-0.1, 0.0, 0.9], "right_knee": [-0.1, -0.24, 0.8], "right_ankle": [-0.1, -0.5, 0.9]}
+    assert rig.fix_knees(world) == ["left_knee"]
+    assert world["left_knee"] == [0.1, -0.25, 1.0]
+    assert world["right_knee"] == [-0.1, -0.24, 0.8]  # already about half way: kept as found
+    world["right_knee"][2] = 0.1
+    assert rig.fix_knees(world) == ["right_knee"]  # unsure: placed too
+
+
 def test_draw_joints_marks_unsure_and_unused_points(tmp_path):
     pic = head_picture(tmp_path)
     names = ["left_shoulder", "right_shoulder", "left_elbow", "right_elbow", "left_wrist", "right_wrist",

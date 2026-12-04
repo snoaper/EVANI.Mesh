@@ -59,6 +59,23 @@ def fix_sides(points: dict) -> dict:
 
 
 FACE = ["nose", "left_eye", "right_eye", "left_ear", "right_ear"]
+KNEE_SPAN = (0.35, 0.65)  # where a knee may sit on the way from hip down to ankle (a person's is about half way)
+
+
+def fix_knees(world: dict) -> list[str]:
+    """A knee the pose finder put near the ankle or the hip (or was unsure of) bends the leg in the wrong place:
+    it is put half way between that side's hip and ankle instead. Returns the knees moved."""
+    moved = []
+    for side in ("left", "right"):
+        hip, knee, ankle = world[f"{side}_hip"], world[f"{side}_knee"], world[f"{side}_ankle"]
+        drop = hip[1] - ankle[1]
+        if drop <= 0:
+            continue
+        t = (hip[1] - knee[1]) / drop
+        if not KNEE_SPAN[0] <= t <= KNEE_SPAN[1] or knee[2] < MIN_SCORE:
+            world[f"{side}_knee"] = [(hip[0] + ankle[0]) / 2, (hip[1] + ankle[1]) / 2, 1.0]
+            moved.append(f"{side}_knee")
+    return moved
 
 
 def _run_width(alpha, u: float, v: float) -> int:
@@ -195,7 +212,7 @@ def assess(settings: config.Settings, m, progress=None) -> dict:
         world = fix_sides(pixels_to_world(found["points"], meta))
         ok, note = plausible(world)
         if ok:
-            joints = {"source": "pose", "points": world}
+            joints = {"source": "pose", "points": world, "knees_placed": fix_knees(world)}
             face_ok, face_note = face_check(found["points"], front)
             joints["face"] = face_note
             if not face_ok:
@@ -250,7 +267,7 @@ def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
     m.files.pop("rigfbx", None)
     progress(1.0, "Rigged")
     return {"joints_from": report["source"], "repaired": report.get("repaired", []), "pose_note": note,
-            "face_note": joints.get("face"), "weights": report.get("weights"),
+            "face_note": joints.get("face"), "knees_placed": joints.get("knees_placed", []), "weights": report.get("weights"),
             "coverage": report.get("coverage"), "heat_coverage": report.get("heat_coverage"),
             "clips": info["animations"], "joints": info["joints"],
             "bytes": info["bytes"]}
