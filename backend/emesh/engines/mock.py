@@ -1,11 +1,17 @@
 """A stand-in engine for tests and UI work without the graphics card: it wraps the picture onto a
-rounded box and writes a valid textured GLB. Never used for real generations."""
+rounded box and writes a valid textured GLB. Never used for real generations.
+EMESH_MOCK_DELAY (seconds per step, default 0.05) slows it down, so page pictures can catch a job while it runs."""
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
 from . import Cancelled, ProgressFn
+
+# The real engine's stage words (trellis2_worker.STAGES), so the page shows what it would show for a real job.
+STAGE_WORDS = ["Reading the picture", "Finding the shape", "Shaping the surface", "Painting the textures",
+               "Baking textures into the GLB"]
 
 
 class MockEngine:
@@ -22,11 +28,14 @@ class MockEngine:
         self.cancelled = False
         t0 = time.time()
         steps = int(settings.get("mock_steps", 5))
+        delay = float(settings.get("mock_delay", os.environ.get("EMESH_MOCK_DELAY", 0.05)))
         for i in range(steps):
             if self.cancelled:
                 raise Cancelled()
-            progress(i / steps, "Pretending to shape")
-            time.sleep(float(settings.get("mock_delay", 0.05)))
+            progress(i / steps, STAGE_WORDS[min(i * len(STAGE_WORDS) // steps, len(STAGE_WORDS) - 1)])
+            end = time.time() + delay
+            while time.time() < end and not self.cancelled:
+                time.sleep(min(0.05, delay))
         Path(out_dir).mkdir(parents=True, exist_ok=True)
         pic = Image.open(image).convert("RGBA")
         pic.thumbnail((512, 512))
