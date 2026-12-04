@@ -88,6 +88,7 @@ test('needs list comes from the spec', () => {
   const n = needsList()
   assert.match(n[0], new RegExp(SPEC.gpu.min_vram_words))
   assert.ok(n.some((x) => x.includes(SPEC.windows.words)))
+  assert.ok(n.some((x) => x.includes('version 570 or newer')), 'the driver need is listed')
 })
 
 let failed = 0

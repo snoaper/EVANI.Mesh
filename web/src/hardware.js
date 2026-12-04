@@ -83,6 +83,7 @@ export async function checkTab(status, callTool, now = Date.now() / 1000) {
 export function needsList() {
   return [
     `An NVIDIA graphics card with at least ${SPEC.gpu.min_vram_words} of memory`,
+    `${SPEC.gpu.min_driver_words.charAt(0).toUpperCase()}${SPEC.gpu.min_driver_words.slice(1)}`,
     `${SPEC.ram.words} of memory (RAM) or more`,
     SPEC.windows.words,
     `${SPEC.disk.words.charAt(0).toUpperCase()}${SPEC.disk.words.slice(1)}`,

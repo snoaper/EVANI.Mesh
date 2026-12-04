@@ -57,6 +57,9 @@ const probe = () => {
     msg: document.querySelector('#msg').textContent,
     loaded: s.loadedKey,
     showing: !!(window.__emesh.viewer && window.__emesh.viewer.root),
+    clickable: Array.from(document.querySelectorAll('#actions button')).filter((b) => !b.disabled).map((b) => b.textContent),
+    viewerWords: document.getElementById('empty').hidden ? '' : document.getElementById('empty').innerText.replace(/\s+/g, ' ').trim(),
+    listLine: (document.querySelector(`li[data-id="${s.selectedId}"] .s`) || {}).textContent || '',
   }
 }
 
@@ -92,12 +95,16 @@ try {
     const running = await until(page, 'the job to run past 20%', probe,
       (p) => p.state === 'running' && p.progress >= 0.2 && p.busyShown, 600000)
     await sleep(300)
-    await shot(page, 'running-job', { stage: running.stage, percent: running.pct,
+    const now = await page.evaluate(probe)
+    await shot(page, 'running-job', { stage: running.stage, percent: running.pct, listLine: now.listLine,
+      clickable: now.clickable, viewerShowsOldModel: now.showing,
       cancel: await page.textContent('#busy-cancel'), status: await page.textContent('#status-text') })
     await page.click('#busy-cancel')
-    const stopped = await until(page, 'the job to stop after Cancel', probe, (p) => p.state === 'cancelled', 120000)
-    await sleep(600)
-    await shot(page, 'cancelled-job', { state: stopped.state, stage: stopped.stage, msg: stopped.msg })
+    await until(page, 'the job to stop after Cancel', probe, (p) => p.state === 'cancelled', 120000)
+    await sleep(800)
+    const stopped = await page.evaluate(probe)
+    await shot(page, 'cancelled-job', { state: stopped.state, viewerWords: stopped.viewerWords, listLine: stopped.listLine,
+      clickable: stopped.clickable, viewerShowsOldModel: stopped.showing, msg: stopped.msg })
   }
 
   if (steps.includes('switch')) {

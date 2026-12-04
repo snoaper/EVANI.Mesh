@@ -59,6 +59,11 @@ function ago(t) {
 
 const selected = () => S.models.find((m) => m.id === S.selectedId) || null
 const active = (m) => m && (m.state === 'queued' || m.state === 'running')
+// Rigging said "not a standing character" (now a calm result; older jobs saved it as a failure).
+const rigRefused = (m) => !!(m && m.task === 'rig' &&
+  ((m.result && m.result.rig && m.result.rig.refused) || (m.state === 'failed' && /standing character/i.test(m.error || ''))))
+const notCharacter = (m) => !!(m && m.has_model && !m.files.rigged &&
+  ((m.result && m.result.character && m.result.character.standing === false) || rigRefused(m)))
 
 function taskWords(m) {
   if (m.task === 'rig') return 'Rigging'
@@ -126,13 +131,14 @@ function renderHistory() {
     const s = li.querySelector('.s')
     let line = ''
     if (m.state === 'queued') line = m.queue_position > 1 ? `Waiting (${m.queue_position} in line)` : 'Waiting for the graphics card'
-    else if (m.state === 'running') line = `${taskWords(m)}: ${Math.round(m.progress * 100)}%`
+    else if (m.state === 'running') line = `${m.stage || taskWords(m)}: ${Math.round(m.progress * 100)}%` // the overlay's words
+    else if (rigRefused(m)) line = `Ready · ${ago(m.finished || m.created)}`
     else if (m.state === 'failed') line = m.has_model ? `${m.task === 'rig' ? 'Rigging' : 'Export'} failed` : 'Failed'
     else if (m.state === 'cancelled') line = m.has_model ? 'Ready' : 'Cancelled'
     else line = `${m.files.rigged ? 'Animated' : 'Ready'} · ${ago(m.finished || m.created)}`
     s.textContent = line
-    s.title = m.error || line
-    s.classList.toggle('bad', m.state === 'failed')
+    s.title = rigRefused(m) ? 'Not a character, so it can’t be rigged' : m.error || line
+    s.classList.toggle('bad', m.state === 'failed' && !rigRefused(m))
     const bar = li.querySelector('.mini')
     bar.hidden = !active(m)
     bar.querySelector('i').style.width = `${Math.round((m.progress || 0) * 100)}%`
@@ -193,6 +199,7 @@ async function renderSelected() {
     if (was && was !== m.state && (m.state === 'done' || m.state === 'cancelled')) msg('')
   }
   $('#empty').hidden = !!(m && (m.has_model || active(m)))
+  emptyWords(m)
   if (!m) {
     busy.hidden = true
     renderActions(null)
@@ -221,6 +228,7 @@ async function renderSelected() {
       try {
         const buf = await T.loadFile(m, kind)
         const stats = await viewer.loadArrayBuffer(buf)
+        $('#viewer').classList.remove('no-model')
         S.loadedKey = key
         S.stats = stats
         S.paused = false
@@ -236,12 +244,28 @@ async function renderSelected() {
     // This one has no model (still making, cancelled or failed): don't leave the last model on show.
     // (select() has already forgotten loadedKey, so ask the viewer what it holds.)
     viewer.clear()
+    $('#viewer').classList.add('no-model')
     S.loadedKey = null
     S.stats = null
     renderAnim(null)
     renderStats(m, null)
   }
   renderActions(m)
+}
+
+// What the empty viewer says: the usual hint, or plainly that this job was cancelled or failed.
+function emptyWords(m) {
+  let title = 'Your 3D model shows here.'
+  let sub = 'Drag to turn it, scroll to zoom, right-drag to move.'
+  if (m && !m.has_model && m.state === 'cancelled') {
+    title = 'This one was cancelled before its model was made.'
+    sub = 'Pick its picture on the left and press Make 3D model to make it again.'
+  } else if (m && !m.has_model && m.state === 'failed') {
+    title = 'This one couldn’t be made.'
+    sub = 'The reason is under the buttons below. Try its picture again, or pick Fast quality.'
+  }
+  $('#empty-title').textContent = title
+  $('#empty-sub').textContent = sub
 }
 
 function renderStats(m, stats) {
@@ -293,16 +317,16 @@ function renderActions(m) {
   }
   const rig = $('#rig')
   // Not a standing character (the server's check after making it, or a rigging that said so): grey out, calm note.
-  const ch = m && m.result && m.result.character
-  const notCharacter = !!(ready && ch && ch.standing === false && !m.files.rigged)
-  rig.disabled = !ready || busy || !S.server || !S.server.blender || notCharacter
+  const ch = (m && m.result && m.result.character) || {}
+  const notChar = notCharacter(m)
+  rig.disabled = !ready || busy || !S.server || !S.server.blender || notChar
   rig.textContent = busy && m.task === 'rig' ? `Rigging… ${Math.round(m.progress * 100)}%` : m && m.files.rigged ? 'Rig again' : 'Rig and animate'
-  rig.title = notCharacter ? ch.reason || 'Not a standing character, so it can’t be rigged.'
+  rig.title = notChar ? ch.reason || 'This doesn’t look like a standing character, so it can’t be rigged.'
     : S.server && !S.server.blender ? 'Rigging needs Blender: run "emesh setup"' : 'Adds a skeleton and preset animations (for characters)'
   const note = $('#rig-note')
-  note.hidden = !notCharacter || busy
-  note.title = notCharacter ? rig.title : ''
-  if (m && m.state === 'failed' && m.has_model && m.error) msg(`${m.task === 'rig' ? 'Rigging' : 'Export'} failed: ${m.error}`, true)
+  note.hidden = !notChar || busy
+  note.title = notChar ? rig.title : ''
+  if (m && m.state === 'failed' && m.has_model && m.error && !rigRefused(m)) msg(`${m.task === 'rig' ? 'Rigging' : 'Export'} failed: ${m.error}`, true)
 }
 
 // ------------------------------------------------------------------ input
@@ -362,7 +386,7 @@ async function takeFile(file) {
 
 async function loadPictures(autoPick) {
   const box = $('#pics')
-  $('#pics-title').textContent = inEvani ? 'Pictures in this project' : 'Pictures in the E.Mesh inbox folder'
+  $('#pics-title').textContent = inEvani ? 'Pictures in this project' : 'From the inbox folder'
   let pics = []
   try {
     pics = await T.listPictures()
@@ -370,7 +394,7 @@ async function loadPictures(autoPick) {
     pics = []
   }
   if (!pics.length) {
-    box.innerHTML = `<div class="none">${inEvani ? 'No pictures in this project yet. Make one from text, or put pictures in an inbox folder.' : 'Drop pictures in the inbox folder of EVANI.Mesh to see them here.'}</div>`
+    box.innerHTML = `<div class="none">${inEvani ? 'None yet: make one in the Text tab, or save pictures into an inbox folder.' : 'Pictures saved in the EVANI.Mesh inbox folder show here.'}</div>`
     return
   }
   box.replaceChildren()
@@ -495,7 +519,7 @@ function wire() {
     drop.classList.add('off')
     drop.querySelector('strong').textContent = 'Pick a picture below'
     drop.querySelector('.drop-inner span').textContent = 'or make one from text in the Text tab'
-    drop.querySelector('.hint').textContent = 'Pictures from this project show below: Evani’s pictures, and any you put in an inbox folder.'
+    drop.querySelector('.hint').hidden = true // the list below says where its pictures come from
   }
   ;['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over') }))
   ;['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')))
