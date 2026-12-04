@@ -1,7 +1,7 @@
 {
   "id": "emesh",
   "name": "E.Mesh",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "apiVersion": 1,
   "entry": "index.html",
   "description": "Turns a picture, or words through Evani's image maker, into a textured 3D model on this PC's own graphics card, with rigging and preset animations. Opens only on a PC that can run it (NVIDIA card with 8 GB or more, 32 GB RAM). Needs the E.Mesh server running (emesh in the EVANI.Mesh folder).",

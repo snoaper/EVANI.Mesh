@@ -194,6 +194,11 @@ card memory, low RAM, low disk, Windows 10, old driver) and that setup stops bef
 `tests/hardware_gate.mjs` does the same for the tab's own check and its requirements table.
 `tests/test_colour_match.py`, `tests/test_projection.py` and `tests/test_rig_face.py` cover the colour test, the
 picture projection (glow finding, colour curves, textures written into a GLB) and the face check.
+`tests/tab_textures.mjs` (`npm run test:textures [more.glb ...]`) loads a textured still model and a rigged copy into
+the viewer under the Evani tab's own page rules (no `fetch()` at all, pictures from `blob:` allowed) and checks each
+shows its base-colour texture. three.js reads a GLB's textures with `fetch(blob:)` by default, which the tab refuses,
+so the viewer decodes them through an `<img>` instead (Dec 2026: every model showed plain white in the tab). The tab
+harness serves its page under the same rules, so such a break shows there too.
 `tools/shoot.mjs` and `tools/shoot-states.mjs` take the hidden, muted pictures used for review.
 
 ## Layout

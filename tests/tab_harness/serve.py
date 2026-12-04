@@ -2,6 +2,7 @@
 fake project folder, so the tab's file mailbox can be driven end to end in a hidden browser.
 
 python tests/tab_harness/serve.py <project folder> <port>
+(EMESH_HARNESS_BUNDLE=<file> serves another build of emesh.js, e.g. an older one for a before picture.)
 
 Endpoints the stand-in bridge uses (each mirrors one evani.* call, with the same limits on paths):
   GET  /proj/<path>?as=text|base64|dataUrl   evani.files.read
@@ -14,6 +15,7 @@ from __future__ import annotations
 import base64
 import json
 import mimetypes
+import os
 import shutil
 import sys
 import time
@@ -26,8 +28,15 @@ REPO = HERE.parents[1]
 PROJECT = Path(sys.argv[1]).resolve()
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8941
 STATIC = {"/": HERE / "index.html", "/index.html": HERE / "index.html", "/fake-evani.js": HERE / "fake-evani.js",
-          "/emesh.js": REPO / "web" / "dist" / "emesh.js", "/style.css": REPO / "web" / "style.css"}
+          "/emesh.js": Path(os.environ.get("EMESH_HARNESS_BUNDLE") or REPO / "web" / "dist" / "emesh.js"), "/style.css": REPO / "web" / "style.css"}
 GENERATED = []
+# Evani.App's custom tab frame policy (customTabCsp), except connect-src: the stand-in bridge reaches this server
+# with fetch(), where the real tab has 'none'. 'self' still refuses fetch(blob:), as the tab does, so a page that
+# reads its own blob: addresses with fetch() (three.js' default for GLB textures) breaks here the same way.
+TAB_CSP = "; ".join([
+    "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+    "font-src 'self' data:", "media-src 'self' data: blob:", "connect-src 'self'", "worker-src 'none'", "object-src 'none'",
+])
 
 
 def inside(rel: str) -> Path:
@@ -47,6 +56,8 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("content-type", ctype)
         self.send_header("cache-control", "no-store")
+        if ctype.startswith("text/html"):
+            self.send_header("content-security-policy", TAB_CSP)
         self.send_header("content-length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)

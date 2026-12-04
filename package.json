@@ -7,7 +7,8 @@
   "scripts": {
     "build": "esbuild web/src/main.js --bundle --format=iife --minify --target=es2020 --legal-comments=external --outfile=web/dist/emesh.js",
     "validate": "node tests/validate_glb.mjs",
-    "build:tab": "node tools/build-tab.mjs"
+    "build:tab": "node tools/build-tab.mjs",
+    "test:textures": "node tests/tab_textures.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

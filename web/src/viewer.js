@@ -116,8 +116,22 @@ export class Viewer {
   }
 
   async loadArrayBuffer(buffer) {
-    const loader = new GLTFLoader()
+    const failed = []
+    const manager = new THREE.LoadingManager()
+    manager.onError = (url) => failed.push(url)
+    const loader = new GLTFLoader(manager)
+    // Textures inside a GLB are handed to the image loader as blob: addresses. three.js normally reads them
+    // with fetch() (ImageBitmapLoader), but the Evani tab's frame allows no fetch at all (connect-src 'none'),
+    // so every texture failed quietly and models showed plain white. An <img> may show blob: pictures there
+    // (img-src blob:), so the viewer always decodes textures through TextureLoader instead.
+    loader.register((parser) => {
+      const tl = new THREE.TextureLoader(parser.options.manager)
+      tl.setCrossOrigin(parser.options.crossOrigin)
+      parser.textureLoader = tl
+      return { name: 'EMESH_img_textures' }
+    })
     const gltf = await new Promise((resolve, reject) => loader.parse(buffer, '', resolve, reject))
+    if (failed.length) console.warn(`E.Mesh: ${failed.length} texture(s) could not be decoded`)
     this.clear()
     const root = gltf.scene
     let tris = 0
