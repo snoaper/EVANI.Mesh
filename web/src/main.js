@@ -507,7 +507,7 @@ function wire() {
       refresh()
     }
   })
-  $('#clip').addEventListener('change', () => { viewer.play($('#clip').value); S.paused = false; $('#play').textContent = 'Pause' })
+  $('#clip').addEventListener('change', () => { viewer.play($('#clip').value) })
   $('#play').addEventListener('click', () => {
     S.paused = !S.paused
     viewer.pause(S.paused)

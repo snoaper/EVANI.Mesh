@@ -205,19 +205,30 @@ export class Viewer {
     const clip = this.clips.find((c) => c.name === name) || this.clips[0]
     if (!clip) return
     const next = this.mixer.clipAction(clip)
-    if (this.action && this.action !== next) this.action.fadeOut(0.25)
-    next.reset().fadeIn(0.25).play()
+    const paused = this.mixer.timeScale === 0
+    if (paused) {
+      // paused: show the new clip at once, at full strength
+      this.mixer.stopAllAction()
+      next.reset().setEffectiveWeight(1).play()
+      this.mixer.update(0)
+    } else {
+      if (this.action && this.action !== next) this.action.fadeOut(0.25)
+      next.reset().fadeIn(0.25).play()
+    }
     this.action = next
-    this.mixer.timeScale = 1
   }
 
   pause(paused) {
     if (this.mixer) this.mixer.timeScale = paused ? 0 : 1
   }
 
+  // Jump to a time in the current clip at full strength (no half-finished cross-fade while paused).
   setTime(seconds) {
     if (!this.mixer || !this.action) return
-    this.action.time = seconds
+    const action = this.action
+    this.mixer.stopAllAction()
+    action.reset().setEffectiveWeight(1).play()
+    action.time = seconds
     this.mixer.update(0)
   }
 
