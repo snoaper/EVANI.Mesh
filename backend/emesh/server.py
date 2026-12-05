@@ -152,8 +152,18 @@ class App:
 
     def task_rig(self, m: Model, opts: dict, progress) -> dict:
         from .rig import NotACharacter, rig_model
+        picks = anim_library.picked(m)  # library clips picked earlier were fitted to the old skeleton
         try:
             result = rig_model(self.settings, m, opts, progress)
+            if picks:
+                try:
+                    anim_library.add_clips(self.settings, m, picks, [],
+                                           lambda p, s: progress(0.95 + 0.05 * p, "Fitting the picked library animations again"))
+                except Exception as e:  # noqa: BLE001  the new rig stands; the old picks are dropped, not left stale
+                    for aid in picks:
+                        m.files.pop(f"clip{aid}", None)
+                    anim_library.rebuild(self.settings, m)
+                    result["library_note"] = f"Picked library animations were taken out: {e}"[:300]
         except NotACharacter as e:  # not a failure: the page shows a calm note and greys the button out
             m.result["character"] = {"standing": False, "reason": str(e)}
             return {"refused": str(e)}
