@@ -27,10 +27,68 @@ async function inflate(encoding) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+async function detailField(spec) {
+  const [width,height]=spec.size, area=width*height, depthSize=area/4;
+  const bytes=await inflate(spec.data);
+  const coeff=new Int8Array(bytes.buffer,depthSize);
+  if (coeff.length!==10*area) throw Error('Invalid front detail field');
+  const pixels=Array.from({length:3},()=>new Uint8Array(4*area));
+  const line=new Float32Array(Math.max(width,height));
+  const steps=[1,1,1,2,2,2,2,2,2,2];
+  const plane=new Float32Array(area);
+  function restore(start,stride,half) {
+    const high=start+half*stride;
+    for (let k=0;k<half;k++) line[2*k]=plane[start+k*stride]-.25*(
+      plane[high+Math.max(0,k-1)*stride]+plane[high+k*stride]);
+    for (let k=0;k<half;k++) line[2*k+1]=plane[high+k*stride]+.5*(line[2*k]+line[2*Math.min(k+1,half-1)]);
+    for (let k=0;k<2*half;k++) plane[start+k*stride]=line[k];
+  }
+  for (let c=0;c<10;c++) {
+    for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
+      const i=y*width+x;
+      plane[i]=coeff[c*area+i]*(x<width/8 && y<height/8 ? 1 : steps[c]);
+    }
+    for (let level=2;level>=0;level--) {
+      const h=height>>level, w=width>>level;
+      for (let x=0;x<w;x++) restore(x,width,h/2);
+      for (let y=0;y<h;y++) restore(y*width,1,w/2);
+    }
+    for (let i=0;i<area;i++) pixels[c>>2][4*i+(c&3)]=Math.max(0,Math.min(255,Math.round(128+plane[i])));
+  }
+  for (let y=0;y<height/2;y++) for (let x=1;x<width/2;x++) {
+    const i=y*(width/2)+x;
+    bytes[i]+=bytes[i-1];
+  }
+  for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
+    pixels[2][4*(y*width+x)+2]=bytes[(y>>1)*(width>>1)+(x>>1)];
+  }
+  return {maps:pixels.map(data=>({width,height,data})),
+          box:[...spec.origin,spec.resolution/width,spec.resolution/height]};
+}
+
+function crossingField(shape,nx,ny,nz) {
+  const field=new Int8Array(nx*ny*nz);
+  const rows=nx*ny, sx=ny*nz;
+  for (let row=0;row<rows;row++) for (let z=0;z<nz;z++) {
+    field[row*nz+z]=shape[(z>>3)*rows+row]&(128>>(z&7)) ? -1 : 1;
+  }
+  let at=rows*Math.ceil(nz/8);
+  for (let x=0;x<nx;x++) for (let y=0;y<ny;y++) for (let z=0;z<nz;z++) {
+    const i=(x*ny+y)*nz+z, inside=field[i]<0;
+    if ((x>0 && (field[i-sx]<0)!==inside) || (x+1<nx && (field[i+sx]<0)!==inside) ||
+        (y>0 && (field[i-nz]<0)!==inside) || (y+1<ny && (field[i+nz]<0)!==inside) ||
+        (z>0 && (field[i-1]<0)!==inside) || (z+1<nz && (field[i+1]<0)!==inside)) {
+      field[i]*=shape[at++];
+    }
+  }
+  if (at!==shape.length) throw Error('Invalid shape field');
+  return field;
+}
+
 async function buildSurface(fit) {
   const [nx,ny,nz] = fit.size, sx = ny*nz, sy = nz;
   const [shape,materials] = await Promise.all([inflate(fit.shape),inflate(fit.material)]);
-  const field = new Int8Array(shape.buffer);
+  const field = fit.shapeBand ? crossingField(shape,nx,ny,nz) : new Int8Array(shape.buffer);
   if (fit.predicted) {
     for (let i=0; i<field.length; i+=nz) {
       for (let j=i+1; j<i+nz; j++) field[j] += field[j-1];
@@ -116,7 +174,8 @@ async function buildSurface(fit) {
       channels.set(materials.subarray(start,start+8),8*i);
     } else for (let c=0; c<8; c++) channels[8*i+c]=materials[c*stride+id];
   }
-  return {positions:new Float32Array(positions), normals, indices:new Uint32Array(indices), channels};
+  const detail=fit.detail && await detailField(fit.detail);
+  return {positions:new Float32Array(positions), normals, indices:new Uint32Array(indices), channels, detail};
 }
 
 function cameraMatrix(yaw,pitch,distance,aspect) {
@@ -159,6 +218,8 @@ function createView(canvas, parts, antialias=true) {
     uniform vec3 emissionFactor;
     uniform vec2 mrFactor;
     uniform sampler2D baseMap,emissionMap,mrMap;
+    uniform sampler2D detailA,detailB,detailN;
+    uniform vec4 detailBox;
     uniform vec3 eye;
     out vec4 pixel;
     vec3 linearRGB(vec3 x) {
@@ -180,6 +241,22 @@ function createView(canvas, parts, antialias=true) {
       }
       vec3 normal=normalize(n);
       if (!gl_FrontFacing) normal=-normal;
+      if (detailBox.z>0. && normal.z>.10) {
+        vec2 uv=(world.xy-detailBox.xy)*detailBox.zw;
+        if (all(greaterThan(uv,vec2(0.))) && all(lessThan(uv,vec2(1.)))) {
+          float depth=texelFetch(detailN,ivec2(uv*vec2(textureSize(detailN,0))),0).b*255.;
+          if (depth>.5) {
+            float dz=abs(world.z-((depth-1.)/250.-.5));
+            float weight=(1.-smoothstep(.006,.021,dz))*smoothstep(.10,.42,normal.z);
+            vec4 a=(texture(detailA,uv)*255.-128.)/127., b=(texture(detailB,uv)*255.-128.)/127.;
+            vec2 xy=normal.xy+2.*weight*(texture(detailN,uv).rg*255.-128.)/127.;
+            base=linearRGB(clamp(m0.rgb+weight*a.rgb,0.,1.));
+            emission=linearRGB(clamp(vec3(m0.a,m1.rg)+weight*vec3(a.a,b.rg),0.,1.));
+            mr=clamp(mr+weight*b.ba,0.,1.);
+            normal=normalize(vec3(xy,sqrt(max(0.,1.-dot(xy,xy)))));
+          }
+        }
+      }
       vec3 light=normalize(vec3(.44,.8,.42)), view=normalize(eye-world);
       float diffuse=max(0.,dot(normal,light));
       float spec=pow(max(0.,dot(normal,normalize(light+view))),8.+(1.-mr.x)*40.);
@@ -200,8 +277,9 @@ function createView(canvas, parts, antialias=true) {
   gl.useProgram(program);
   gl.enable(gl.DEPTH_TEST);
   const loc=Object.fromEntries(['camera','eye','original','unlit','baseFactor','emissionFactor','mrFactor',
-                                'baseMap','emissionMap','mrMap'].map(name=>[name,gl.getUniformLocation(program,name)]));
-  for (const [i,name] of ['baseMap','emissionMap','mrMap'].entries()) gl.uniform1i(loc[name],i);
+                                'baseMap','emissionMap','mrMap','detailA','detailB','detailN','detailBox']
+                                .map(name=>[name,gl.getUniformLocation(program,name)]));
+  for (const [i,name] of ['baseMap','emissionMap','mrMap','detailA','detailB','detailN'].entries()) gl.uniform1i(loc[name],i);
 
   function texture(spec,srgb) {
     const tex=gl.createTexture();
@@ -209,6 +287,8 @@ function createView(canvas, parts, antialias=true) {
     const format=srgb?gl.SRGB8_ALPHA8:gl.RGBA8;
     if (spec?.image) {
       gl.texImage2D(gl.TEXTURE_2D,0,format,gl.RGBA,gl.UNSIGNED_BYTE,spec.image);
+    } else if (spec?.data) {
+      gl.texImage2D(gl.TEXTURE_2D,0,format,spec.width,spec.height,0,gl.RGBA,gl.UNSIGNED_BYTE,spec.data);
     } else {
       gl.texImage2D(gl.TEXTURE_2D,0,format,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
     }
@@ -249,6 +329,7 @@ function createView(canvas, parts, antialias=true) {
     }
     upload(gl.ELEMENT_ARRAY_BUFFER,part.indices);
     const maps=part.reference ? [texture(part.baseMap,true),texture(part.emissionMap,true),texture(part.mrMap,false)] : [white,white,white];
+    maps.push(...(part.detail ? part.detail.maps.map(map=>texture(map,false)) : [white,white,white]));
     return {vao,count:part.indices.length,maps,part};
   });
 
@@ -267,6 +348,7 @@ function createView(canvas, parts, antialias=true) {
       gl.uniform4fv(loc.baseFactor,part.baseFactor||[1,1,1,1]);
       gl.uniform3fv(loc.emissionFactor,part.emissionFactor||[0,0,0]);
       gl.uniform2fv(loc.mrFactor,part.mrFactor||[1,1]);
+      gl.uniform4fv(loc.detailBox,part.detail?.box||[0,0,0,0]);
       if (part.doubleSided) gl.disable(gl.CULL_FACE);
       else gl.enable(gl.CULL_FACE);
       for (let i=0;i<maps.length;i++) {

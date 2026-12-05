@@ -108,12 +108,35 @@ def panel(view, original, fitted, delta, common, result):
     return image
 
 
+def closeup(renders, pictures, selected, size, bounds):
+    tiles = []
+    for folder in ("reference", selected):
+        pixels, _, _ = load(renders / folder / "front-large.png")
+        image = Image.fromarray(pixels)
+        tiles.append(image.crop(tuple(round(value * side) for value, side in
+                                      zip(bounds, image.size * 2))))
+    width, height = tiles[0].size
+    result = Image.new("RGB", (2 * width + 8, height + 32), (18, 22, 30))
+    pen = ImageDraw.Draw(result)
+    for index, (tile, label) in enumerate(zip(tiles, ("Original", f"Pure code · {size / 1000:.1f} kB"))):
+        x = index * (width + 8)
+        result.paste(tile, (x, 32))
+        pen.text((x + 8, 8), label, fill="#d5dde9", font=ImageFont.load_default(size=14))
+    result.save(pictures / "face-close-up.png")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("renders", type=Path)
     parser.add_argument("--pictures", type=Path)
     parser.add_argument("--selected", default="robot", help="render folder to use for side-by-sides")
+    parser.add_argument("--close-up", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
+                        help="crop the larger front render to these normalized image bounds")
     args = parser.parse_args()
+    if args.close_up:
+        x0, y0, x1, y1 = args.close_up
+        if not args.pictures or not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+            parser.error("a close-up needs --pictures and ordered bounds within 0–1")
     if abs(delta_e(np.array([50, 2.6772, -79.7751]), np.array([50, 0, -82.7485])) - 2.0425) > .0001:
         raise RuntimeError("CIEDE2000 implementation failed the published reference pair")
     manifest = json.loads((args.renders / "renders.json").read_text(encoding="utf-8"))
@@ -143,6 +166,8 @@ def main():
             tg.paste(image.resize((w // 2, h // 2), Image.Resampling.LANCZOS),
                      (i % 2 * (w // 2), i // 2 * (h // 2 + 5)))
         tg.save(args.pictures / "all-views.png")
+        if args.close_up:
+            closeup(args.renders, args.pictures, args.selected, results[args.selected]["bytes"], args.close_up)
     print(json.dumps(results, indent=2))
 
 

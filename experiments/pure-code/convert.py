@@ -40,6 +40,7 @@ class Scene:
         self.glb = Glb(path)
         doc = self.glb.j
         self.primitives = []
+        self.bases = []
         self.images = {}
 
         def visit(index, parent):
@@ -64,6 +65,7 @@ class Scene:
                         faces = np.column_stack((np.full(len(ids) - 2, ids[0]), ids[1:-1], ids[2:]))
                     mat = doc.get("materials", [{}])[primitive["material"]] if "material" in primitive else {}
                     self.primitives.append((pos[faces], attrs, faces, mat))
+                    self.bases.append(matrix[:3, :3])
             for child in node.get("children", []):
                 visit(child, matrix)
 
@@ -165,6 +167,21 @@ class Scene:
             colours[mask] = np.column_stack((to_srgb(base), to_srgb(emission), rough, metallic))
         return np.clip(colours, 0, 1)
 
+    def normals(self, triangle_ids, barycentric):
+        triangles = self.triangles[triangle_ids]
+        normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+        primitive_ids = np.searchsorted(self.ends, triangle_ids, side="right")
+        for index, (_, attrs, faces, _) in enumerate(self.primitives):
+            mask = primitive_ids == index
+            if not np.any(mask) or "NORMAL" not in attrs:
+                continue
+            local = triangle_ids[mask] - (self.ends[index - 1] if index else 0)
+            vertices = self.glb.accessor(attrs["NORMAL"])[faces[local]] @ np.linalg.pinv(self.bases[index])
+            vertices /= np.maximum(np.linalg.norm(vertices, axis=2, keepdims=True), 1e-8)
+            normals[mask] = np.einsum("ni,nij->nj", barycentric[mask], vertices)
+        normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-8)
+        return normals
+
 
 def to_linear(srgb):
     return np.where(srgb <= .04045, srgb / 12.92, ((srgb + .055) / 1.055) ** 2.4)
@@ -174,15 +191,10 @@ def to_srgb(linear):
     return np.where(linear <= .0031308, 12.92 * linear, 1.055 * linear ** (1 / 2.4) - .055)
 
 
-def raster_axis(vertices, axis, distance, votes, valid, links):
-    """Scan triangle crossings on one grid axis and accumulate sign votes."""
-    i, j = [a for a in range(3) if a != axis]
-    axes = (i, j, axis)
-    projection = vertices[..., axes]
-    distances = distance.transpose(axes)
-    counts = np.zeros(distances.shape, dtype=np.int16)
+def raster_hits(projection, dims):
+    """Yield batches of grid intersections and their source triangle coordinates."""
     span_min = np.maximum(0, np.ceil(projection[..., :2].min(axis=1))).astype(np.int32)
-    span_max = np.minimum(np.array(distances.shape[:2]) - 1,
+    span_max = np.minimum(np.array(dims) - 1,
                           np.floor(projection[..., :2].max(axis=1))).astype(np.int32)
     sizes = np.maximum(0, span_max - span_min + 1)
     projected_area = np.cumsum(sizes.prod(axis=1))
@@ -194,6 +206,7 @@ def raster_axis(vertices, axis, distance, votes, valid, links):
         triangles = projection[start:end]
         lower = span_min[start:end]
         size = sizes[start:end]
+        first = start
         start = end
         a = triangles[:, 1] - triangles[:, 0]
         b = triangles[:, 2] - triangles[:, 0]
@@ -213,10 +226,21 @@ def raster_axis(vertices, axis, distance, votes, valid, links):
         v = (dy * a[ids, 0] - dx * a[ids, 1]) / normal[ids, 2]
         hit = (u >= 0) & (v >= 0) & (u + v <= 1)
         ids, x, y = ids[hit], x[hit], y[hit]
-        z = triangles[ids, 0, 2] + u[hit] * a[ids, 2] + v[hit] * b[ids, 2]
+        u, v = u[hit], v[hit]
+        z = triangles[ids, 0, 2] + u * a[ids, 2] + v * b[ids, 2]
+        yield first + ids, x, y, z, u, v, normal[ids, 2] / lengths[ids]
+
+
+def raster_axis(vertices, axis, distance, votes, valid, links):
+    """Scan triangle crossings on one grid axis and accumulate sign votes."""
+    i, j = [a for a in range(3) if a != axis]
+    axes = (i, j, axis)
+    distances = distance.transpose(axes)
+    counts = np.zeros(distances.shape, dtype=np.int16)
+    for _, x, y, z, _, _, normal in raster_hits(vertices[..., axes], distances.shape[:2]):
         below = np.floor(z).astype(np.int32)
         above = below + 1
-        ratio = np.abs(normal[ids, 2]) / lengths[ids]
+        ratio = np.abs(normal)
         np.add.at(counts, (x, y, above), 1)
         np.minimum.at(distances, (x, y, below), (z - below) * ratio)
         np.minimum.at(distances, (x, y, above), (above - z) * ratio)
@@ -248,17 +272,21 @@ def fit_field(vertices, resolution, precision, seal):
         links[::2, ::2, ::2] &= distance >= seal
     interior = ndimage.binary_fill_holes(~links)[::2, ::2, ::2] | (votes * 2 > valid)
     # Only the endpoints of sign-changing edges influence the reconstructed mesh.
-    band = np.zeros_like(interior)
-    for axis in range(3):
-        a = tuple(slice(None, -1) if i == axis else slice(None) for i in range(3))
-        b = tuple(slice(1, None) if i == axis else slice(None) for i in range(3))
-        crossing = interior[a] != interior[b]
-        band[a] |= crossing
-        band[b] |= crossing
-    distance[~band] = 1
+    distance[~crossing_band(interior)] = 1
     field = np.maximum(1, np.rint(distance * precision)).astype(np.int8)
     field[interior] *= -1
     return origin, field
+
+
+def crossing_band(inside):
+    band = np.zeros_like(inside)
+    for axis in range(3):
+        signs = np.moveaxis(inside, axis, 0)
+        edge = np.moveaxis(band, axis, 0)
+        crossing = signs[:-1] != signs[1:]
+        edge[:-1] |= crossing
+        edge[1:] |= crossing
+    return band
 
 
 def net_vertices(field):
@@ -350,7 +378,7 @@ def material_fit(scene, field, origin, resolution, step, palette_size, seed):
     anchors = np.column_stack([np.bincount(groups, weights=channel, minlength=len(counts)) / counts
                                for channel in colours.T])
     if not palette_size or len(anchors) <= palette_size:
-        return np.rint(anchors * 255).astype(np.uint8), None
+        return np.rint(anchors * 255).astype(np.uint8), None, (cells, vertices, groups)
     weighted = (anchors * CHANNEL_WEIGHTS).astype(np.float32)
     rng = np.random.default_rng(seed)
     training = weighted[rng.choice(len(weighted), min(8000, len(weighted)), replace=False)]
@@ -364,22 +392,165 @@ def material_fit(scene, field, origin, resolution, step, palette_size, seed):
     palette = np.rint(np.clip(centres / CHANNEL_WEIGHTS, 0, 1) * 255).astype(np.uint8)
     palette = np.unique(palette, axis=0)
     _, ids = cKDTree(palette / np.float32(255) * CHANNEL_WEIGHTS).query(weighted)
-    return ids.astype(np.uint8), palette
+    return ids.astype(np.uint8), palette, (cells, vertices, groups)
 
 
 def field_code(field):
-    """Encode the coefficients of the trilinear field with an optional predictor."""
+    """Keep the smallest lossless representation of the signed field crossings."""
     delta = np.diff(field, axis=2, prepend=np.zeros_like(field[:, :, :1]))
-    options = [(zlib.compress(field.tobytes(), 9), False), (zlib.compress(delta.tobytes(), 9), True)]
+    inside = field < 0
+    signs = np.packbits(inside, axis=2).transpose(2, 0, 1).tobytes()
+    magnitudes = np.abs(field[crossing_band(inside)]).tobytes()
+    options = [(zlib.compress(field.tobytes(), 9), "raw"), (zlib.compress(delta.tobytes(), 9), "delta"),
+               (zlib.compress(signs + magnitudes, 9), "band")]
     return min(options, key=lambda x: len(x[0]))
+
+
+def front_hits(triangles, origin, resolution, size, winding):
+    projected = triangles.copy()
+    projected[..., :2] = (projected[..., :2] - origin) * resolution - .5
+    width, height = size
+    depth = np.full(height * width, -np.inf)
+    ids = np.full(depth.shape, -1, dtype=np.int32)
+    bary = np.zeros((len(depth), 3), dtype=np.float32)
+    for tri, x, y, z, u, v, normal in raster_hits(projected, (width, height)):
+        front = normal * (winding if np.isscalar(winding) else winding[tri]) >= 0
+        key, z, tri, u, v = (values[front] for values in (y * width + x, z, tri, u, v))
+        order = np.lexsort((z, key))
+        if not len(order):
+            continue
+        best = order[np.r_[key[order][1:] != key[order][:-1], True]]
+        best = best[z[best] > depth[key[best]]]
+        pixel = key[best]
+        depth[pixel] = z[best]
+        ids[pixel] = tri[best]
+        bary[pixel] = np.column_stack((1 - u[best] - v[best], u[best], v[best]))
+    return depth, ids, bary
+
+
+def net_faces(field, cells):
+    ids = np.full(field.shape, -1, dtype=np.int32)
+    ids[tuple(cells.T)] = np.arange(len(cells))
+    inside = field[tuple(cells.T)] < 0
+    faces = []
+    shifts = np.eye(3, dtype=np.int32)
+    for axis in range(3):
+        edge = inside != (field[tuple((cells + shifts[axis]).T)] < 0)
+        du, dv = shifts[(axis + 1) % 3], shifts[(axis + 2) % 3]
+        edge &= (cells @ du > 0) & (cells @ dv > 0)
+        nodes = cells[edge]
+        a = ids[tuple((nodes - du).T)]
+        b = ids[tuple((nodes - du - dv).T)]
+        c = ids[tuple((nodes - dv).T)]
+        good = (a >= 0) & (b >= 0) & (c >= 0)
+        first, a, b, c = np.flatnonzero(edge)[good], a[good], b[good], c[good]
+        a, c = np.where(inside[first], a, c), np.where(inside[first], c, a)
+        faces.extend((np.column_stack((first, a, b)), np.column_stack((first, b, c))))
+    return np.concatenate(faces)
+
+
+def front_samples(scene, resolution, vertices, faces, material):
+    """Measure front-facing material residuals against the reconstructed surface."""
+    origin = scene.triangles[..., :2].min(axis=(0, 1)) - 2 / resolution
+    extent = (scene.triangles[..., :2].max(axis=(0, 1)) - origin) * resolution + 2.5
+    width, height = (np.ceil(extent / 8).astype(int) * 8).tolist()
+    size = (width, height)
+    winding = np.repeat([0 if mat.get("doubleSided") else np.sign(np.linalg.det(basis))
+                         for (_, _, _, mat), basis in zip(scene.primitives, scene.bases)],
+                        np.diff(scene.ends, prepend=0))
+    depth, ids, bary = front_hits(scene.triangles, origin, resolution, size, winding)
+    triangles = vertices[faces]
+    fit_depth, fit_ids, fit_bary = front_hits(triangles, origin, resolution, size, 1)
+    mask = (ids >= 0) & (fit_ids >= 0)
+    mask[mask] = abs(depth[mask] - fit_depth[mask]) < .02
+    if not mask.any():
+        raise ValueError("no shared surface visible along +Z for the front detail field")
+    normals = scene.normals(ids[mask], bary[mask])
+    colours = scene.colours(ids[mask], bary[mask])
+    fit_corners = faces[fit_ids[mask]]
+    fit_material = np.einsum("ni,nij->nj", fit_bary[mask], material[fit_corners]) / 255
+    vertex_normals = np.zeros_like(vertices)
+    cross = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    for corner in faces.T:
+        np.add.at(vertex_normals, corner, cross)
+    vertex_normals /= np.maximum(np.linalg.norm(vertex_normals, axis=1, keepdims=True), 1e-8)
+    fit_normals = np.einsum("ni,nij->nj", fit_bary[mask], vertex_normals[fit_corners])
+    fit_normals /= np.maximum(np.linalg.norm(fit_normals, axis=1, keepdims=True), 1e-8)
+    samples = np.zeros((height, width, 10), dtype=np.float32)
+    samples[mask.reshape(height, width)] = np.column_stack((colours - fit_material,
+                                                            .5 * (normals[:, :2] - fit_normals[:, :2]))) * 127
+    distance, nearest = ndimage.distance_transform_edt(~mask.reshape(height, width), return_indices=True)
+    filled = samples[tuple(nearest)]
+    # Extend near edges so filtering never pulls a background colour into the model.
+    filled *= (distance <= 6)[..., None]
+    depth = fit_depth.reshape(height, width)[tuple(nearest)]
+    depth = np.where(distance <= 2, np.rint((depth + .5) * 250) + 1, 0).astype(np.uint8)
+    return origin, np.ascontiguousarray(filled.transpose(2, 0, 1)), depth[1::2, 1::2]
+
+
+def lift(samples, axis):
+    """Split one axis into smooth values and CDF 5/3 prediction residuals."""
+    axis_last = np.moveaxis(samples, axis, -1)
+    even = axis_last[..., ::2].copy()
+    odd = axis_last[..., 1::2] - .5 * (even + np.concatenate((even[..., 1:], even[..., -1:]), axis=-1))
+    even += .25 * (odd + np.concatenate((odd[..., :1], odd[..., :-1]), axis=-1))
+    half = even.shape[-1]
+    axis_last[..., :half] = even
+    axis_last[..., half:] = odd
+
+
+def front_detail(scene, resolution, focus, budget, vertices, faces, material):
+    origin, coeff, depth = front_samples(scene, resolution, vertices, faces, material)
+    height, width = (2 * v for v in depth.shape)
+    priority = np.empty_like(coeff)
+    gains = np.array([1, 1, 1, 1, 1, 1, .6, .6, .8, .8], dtype=np.float32)[:, None, None]
+    steps = np.array([1, 1, 1, 2, 2, 2, 2, 2, 2, 2], dtype=np.float32)[:, None, None]
+    for level in range(3):
+        h, w = height >> level, width >> level
+        plane = coeff[:, :h, :w]
+        importance = priority[:, :h, :w]
+        lift(plane, 2)
+        lift(plane, 1)
+        y, x = np.indices((h, w))
+        detail = (x >= w // 2) | (y >= h // 2)
+        x = (2 * (x % (w // 2)) + (x >= w // 2)) / w
+        y = (2 * (y % (h // 2)) + (y >= h // 2)) / h
+        weight = np.full((h, w), (1.7 ** level), dtype=np.float32)
+        for left, bottom, right, top in focus:
+            weight[(left <= x) & (x <= right) & (bottom <= y) & (y <= top)] *= 2.5
+        importance[:, detail] = (abs(plane) * gains * weight)[:, detail]
+        plane[:, detail] = (plane / steps)[:, detail]
+    priority[:, :height // 8, :width // 8] = np.inf
+    rounded = np.rint(coeff).clip(-128, 127).astype(np.int8)
+    depth_bytes = np.diff(depth, axis=1, prepend=np.zeros_like(depth[:, :1])).tobytes()
+
+    def pack(threshold):
+        return zlib.compress(depth_bytes + np.where(priority >= threshold, rounded, 0).tobytes(), 9)
+
+    best = pack(0)
+    if len(best) > budget:
+        best = pack(np.inf)
+        if len(best) > budget:
+            raise ValueError("front detail budget is too small; lower the detail or geometry resolution")
+        low, high = 0, float(priority[np.isfinite(priority)].max())
+        for _ in range(12):
+            middle = (low + high) / 2
+            data = pack(middle)
+            if len(data) <= budget:
+                high, best = middle, data
+            else:
+                low = middle
+    return dict(origin=origin.round(10).tolist(), resolution=resolution, size=[width, height],
+                data=base64.b85encode(best).decode("ascii")), len(best)
 
 
 def convert(args):
     scene = Scene(args.input)
     resolution, step = args.resolution, args.material_step
     origin, field = fit_field(scene.triangles, resolution, args.precision, args.seal)
-    geo_bytes, predicted = field_code(field)
-    material, palette = material_fit(scene, field, origin, resolution, step, args.palette, args.seed)
+    geo_bytes, shape_encoding = field_code(field)
+    material, palette, (cells, vertices, groups) = material_fit(scene, field, origin, resolution, step,
+                                                               args.palette, args.seed)
     palette_size = 0 if palette is None else len(palette)
     # Channel-major packing keeps the direct-colour fit's smooth channels together.
     pack = np.ascontiguousarray(material.T)
@@ -396,16 +567,30 @@ def convert(args):
         )
     encode = lambda data: base64.b85encode(data).decode("ascii")
     fit = dict(size=field.shape, origin=origin.round(10).tolist(), resolution=resolution,
-               predicted=predicted, materialStep=step, paletteSize=palette_size,
+               predicted=shape_encoding == "delta", shapeBand=shape_encoding == "band",
+               materialStep=step, paletteSize=palette_size,
                materialPrediction=material_prediction,
                shape=encode(geo_bytes), material=encode(mat_bytes))
     html = (HERE / "viewer.html").read_text(encoding="utf-8")
-    content = html.replace("/* FIT */ null", json.dumps(fit, separators=(",", ":")))
+    def program():
+        return html.replace("/* FIT */ null", json.dumps(fit, separators=(",", ":")))
+
+    detail_bytes = 0
+    if args.detail_budget:
+        fit["detail"] = dict(origin=[0., 0.], resolution=args.detail_resolution, size=[999, 999], data="")
+        # Allow room for the actual origin's decimal precision and base85 expansion.
+        budget = (args.detail_budget - len(program().encode("utf-8")) - 32) * 4 // 5
+        colours = palette[material] if palette_size else material
+        fit["detail"], detail_bytes = front_detail(scene, args.detail_resolution, args.detail_focus, budget,
+                                                  vertices / resolution + origin, net_faces(field, cells), colours[groups])
+    content = program()
+    if args.detail_budget and len(content.encode("utf-8")) > args.detail_budget:
+        raise ValueError("fitted program exceeds its byte budget")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8", newline="\n") as out:
         out.write(content)
     print(json.dumps({"bytes": args.output.stat().st_size, "shape_bytes": len(geo_bytes),
-                      "material_bytes": len(mat_bytes), "palette_entries": palette_size,
+                      "material_bytes": len(mat_bytes), "detail_bytes": detail_bytes, "palette_entries": palette_size,
                       "grid": field.shape, "material_regions": len(material)}))
 
 
@@ -419,11 +604,19 @@ def main():
     parser.add_argument("--palette", type=int, default=96, help="material palette size, 1–256, or 0 for direct fits")
     parser.add_argument("--seal", type=float, default=.25, help="shell repair distance in cells, 0–0.5")
     parser.add_argument("--seed", type=int, default=0, help="deterministic fitting seed")
+    parser.add_argument("--detail-budget", type=int, default=0, help="fit +Z detail within this total HTML byte limit")
+    parser.add_argument("--detail-resolution", type=int, default=256, help="detail samples per normalized model unit")
+    parser.add_argument("--detail-focus", type=float, nargs=4, action="append", default=[],
+                        metavar=("LEFT", "BOTTOM", "RIGHT", "TOP"), help="prioritize a rectangle in the +Z field (0–1)")
     args = parser.parse_args()
     if not 8 <= args.resolution <= 640 or not 1 <= args.material_step <= 32:
         parser.error("resolution must be 8–640 and material step must be 1–32")
     if not 2 <= args.precision <= 63 or not 0 <= args.palette <= 256 or args.seed < 0 or not 0 <= args.seal <= .5:
         parser.error("precision must be 2–63, palette 0–256, seal 0–0.5, and seed nonnegative")
+    if args.detail_budget < 0 or not 32 <= args.detail_resolution <= 640:
+        parser.error("detail budget must be nonnegative and detail resolution must be 32–640")
+    if any(not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1) for x0, y0, x1, y1 in args.detail_focus):
+        parser.error("detail rectangles must be ordered within 0–1")
     if args.input.resolve() == args.output.resolve() or args.output.resolve() == HERE / "viewer.html":
         parser.error("choose an output path distinct from the input and viewer template")
     try:

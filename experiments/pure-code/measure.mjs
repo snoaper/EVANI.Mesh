@@ -19,6 +19,7 @@ const views = [
   ['high-quarter',-Math.PI/4,.49], ['low-quarter',Math.PI/4,-.23],
 ];
 const dimension = 416;
+const closeup = process.env.PURE_CODE_CLOSEUP === '1';
 const scratch = resolve(renderDir);
 const profile = join(scratch,'profile');
 const template = await readFile(join(here,'viewer.html'),'utf8');
@@ -128,17 +129,20 @@ async function render(url, label, referencePage) {
   const {page,errors}=await openPage(url,!referencePage);
   try {
     await page.waitForFunction(isReference=>isReference?!!window.compareReady:!!window.modelReady,referencePage);
-    const images=await page.evaluate(async({referencePage,views,dimension})=>{
+    const images=await page.evaluate(async({referencePage,views,dimension,closeup})=>{
       const canvas=document.querySelector('canvas');
       if (!canvas) throw Error('Missing canvas');
       const viewer=await (referencePage?window.compareReady:window.modelReady);
-      canvas.width=canvas.height=dimension;
-      return views.map(([name,yaw,pitch])=>{
+      const capture=([name,yaw,pitch],size)=>{
+        if (canvas.width!==size || canvas.height!==size) canvas.width=canvas.height=size;
         viewer.draw(yaw,pitch,1.98,[0,0,0],false,0);
         if (viewer.gl.getError()) throw Error('WebGL render failed for '+name);
         return [name,viewer.gl.canvas.toDataURL('image/png').split(',')[1]];
-      });
-    },{referencePage,views,dimension});
+      };
+      const frames=views.map(view=>capture(view,dimension));
+      if (closeup) frames.push(capture(['front-large',...views[0].slice(1)],2*dimension));
+      return frames;
+    },{referencePage,views,dimension,closeup});
     if (errors.length) throw Error(errors.join('\n'));
     const folder=join(scratch,label);
     await mkdir(folder,{recursive:true});
