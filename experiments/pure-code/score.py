@@ -108,7 +108,7 @@ def panel(view, original, fitted, delta, common, result):
     return image
 
 
-def closeup(renders, pictures, selected, size, bounds):
+def closeup(renders, pictures, selected, size, bounds, name):
     tiles = []
     for folder in ("reference", selected):
         pixels, _, _ = load(renders / folder / "front-large.png")
@@ -122,7 +122,14 @@ def closeup(renders, pictures, selected, size, bounds):
         x = index * (width + 8)
         result.paste(tile, (x, 32))
         pen.text((x + 8, 8), label, fill="#d5dde9", font=ImageFont.load_default(size=14))
-    result.save(pictures / "face-close-up.png")
+    result.save(pictures / name)
+
+
+def crop(render, bounds):
+    _, mask, _ = render
+    height, width = mask.shape
+    left, top, right, bottom = (round(value * side) for value, side in zip(bounds, (width, height) * 2))
+    return tuple(layer[top:bottom, left:right] for layer in render)
 
 
 def main():
@@ -131,10 +138,12 @@ def main():
     parser.add_argument("--pictures", type=Path)
     parser.add_argument("--selected", default="robot", help="render folder to use for side-by-sides")
     parser.add_argument("--close-up", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
-                        help="crop the larger front render to these normalized image bounds")
+                        help="face crop in normalized front image coordinates")
+    parser.add_argument("--apron-close-up", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
+                        help="apron crop in normalized front image coordinates")
     args = parser.parse_args()
-    if args.close_up:
-        x0, y0, x1, y1 = args.close_up
+    closeups = {name: bounds for name, bounds in (("face", args.close_up), ("apron", args.apron_close_up)) if bounds}
+    for x0, y0, x1, y1 in closeups.values():
         if not args.pictures or not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
             parser.error("a close-up needs --pictures and ordered bounds within 0–1")
     if abs(delta_e(np.array([50, 2.6772, -79.7751]), np.array([50, 0, -82.7485])) - 2.0425) > .0001:
@@ -142,7 +151,9 @@ def main():
     manifest = json.loads((args.renders / "renders.json").read_text(encoding="utf-8"))
     results = {}
     panels = []
-    originals = {name: load(args.renders / "reference" / f"{name}.png") for name in manifest["views"]}
+    extra_views = manifest.get("extraViews", [])
+    originals = {name: load(args.renders / "reference" / f"{name}.png")
+                 for name in manifest["views"] + extra_views}
     if args.pictures:
         args.pictures.mkdir(parents=True, exist_ok=True)
     for name, size in sorted(manifest["outputs"], key=lambda item: item[1]):
@@ -154,9 +165,17 @@ def main():
             if args.pictures and name == args.selected:
                 image = panel(view, original, fitted, delta, common, dict(bytes=size, **summary([totals])))
                 image.save(args.pictures / f"{view}.png")
-                panels.append(image)
-        results[name] = dict(bytes=size, **summary([totals for _, totals in views]),
+                if view not in extra_views:
+                    panels.append(image)
+        results[name] = dict(bytes=size, **summary([totals for view, totals in views if view not in extra_views]),
                              views={view: summary([totals]) for view, totals in views})
+        if closeups:
+            front = load(args.renders / name / "front.png")
+            results[name]["closeups"] = {}
+            for feature, bounds in closeups.items():
+                source_crop, fit_crop = crop(originals["front"], bounds), crop(front, bounds)
+                totals = compare(source_crop, fit_crop)[0] if np.any(source_crop[1] | fit_crop[1]) else None
+                results[name]["closeups"][feature] = summary([totals]) if totals else None
     if args.pictures:
         if not panels:
             parser.error(f"no fit named {args.selected!r}")
@@ -166,8 +185,9 @@ def main():
             tg.paste(image.resize((w // 2, h // 2), Image.Resampling.LANCZOS),
                      (i % 2 * (w // 2), i // 2 * (h // 2 + 5)))
         tg.save(args.pictures / "all-views.png")
-        if args.close_up:
-            closeup(args.renders, args.pictures, args.selected, results[args.selected]["bytes"], args.close_up)
+        for feature, bounds in closeups.items():
+            closeup(args.renders, args.pictures, args.selected, results[args.selected]["bytes"], bounds,
+                    f"{feature}-close-up.png")
     print(json.dumps(results, indent=2))
 
 

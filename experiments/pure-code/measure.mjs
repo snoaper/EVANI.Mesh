@@ -18,6 +18,9 @@ const views = [
   ['rear-quarter',3*Math.PI/4,.17], ['back',Math.PI,.12], ['other-side',-Math.PI/2,.10],
   ['high-quarter',-Math.PI/4,.49], ['low-quarter',Math.PI/4,-.23],
 ];
+const extraViews = process.env.PURE_CODE_EXTENDED === '1'
+  ? [['other-front-quarter',-Math.PI/4,.16], ['top',0,Math.PI/2-.01]]
+  : [];
 const dimension = 416;
 const closeup = process.env.PURE_CODE_CLOSEUP === '1';
 const scratch = resolve(renderDir);
@@ -129,7 +132,7 @@ async function render(url, label, referencePage) {
   const {page,errors}=await openPage(url,!referencePage);
   try {
     await page.waitForFunction(isReference=>isReference?!!window.compareReady:!!window.modelReady,referencePage);
-    const images=await page.evaluate(async({referencePage,views,dimension,closeup})=>{
+    const images=await page.evaluate(async({referencePage,views,extraViews,dimension,closeup})=>{
       const canvas=document.querySelector('canvas');
       if (!canvas) throw Error('Missing canvas');
       const viewer=await (referencePage?window.compareReady:window.modelReady);
@@ -139,10 +142,10 @@ async function render(url, label, referencePage) {
         if (viewer.gl.getError()) throw Error('WebGL render failed for '+name);
         return [name,viewer.gl.canvas.toDataURL('image/png').split(',')[1]];
       };
-      const frames=views.map(view=>capture(view,dimension));
+      const frames=[...views,...extraViews].map(view=>capture(view,dimension));
       if (closeup) frames.push(capture(['front-large',...views[0].slice(1)],2*dimension));
       return frames;
-    },{referencePage,views,dimension,closeup});
+    },{referencePage,views,extraViews,dimension,closeup});
     if (errors.length) throw Error(errors.join('\n'));
     const folder=join(scratch,label);
     await mkdir(folder,{recursive:true});
@@ -186,9 +189,9 @@ try {
   for (const file of files) {
     const label=basename(file,'.html');
     await render(pathToFileURL(resolve(file)).href,label,false);
-    console.log(`Rendered ${label}: ${(await stat(file)).size} bytes, ${views.length} views`);
+    console.log(`Rendered ${label}: ${(await stat(file)).size} bytes, ${views.length+extraViews.length} views`);
   }
-  const manifest={views:views.map(([name])=>name), dimension,
+  const manifest={views:views.map(([name])=>name), extraViews:extraViews.map(([name])=>name), dimension,
                   outputs:await Promise.all(files.map(async file=>[basename(file,'.html'),(await stat(file)).size]))};
   await writeFile(join(scratch,'renders.json'),JSON.stringify(manifest,null,2)+'\n');
 } finally {

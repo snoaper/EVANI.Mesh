@@ -55,6 +55,16 @@ async function detailField(spec) {
     }
     for (let i=0;i<area;i++) pixels[c>>2][4*i+(c&3)]=Math.max(0,Math.min(255,Math.round(128+plane[i])));
   }
+  if (spec.chroma) {
+    const colour=pixels[0];
+    for (let i=0;i<colour.length;i+=4) {
+      const red=colour[i+1]-128, blue=colour[i+2]-128;
+      const green=colour[i]-.5*(red+blue);
+      colour[i]=Math.max(0,Math.min(255,Math.round(green+2*red)));
+      colour[i+1]=Math.max(0,Math.min(255,Math.round(green)));
+      colour[i+2]=Math.max(0,Math.min(255,Math.round(green+2*blue)));
+    }
+  }
   for (let y=0;y<height/2;y++) for (let x=1;x<width/2;x++) {
     const i=y*(width/2)+x;
     bytes[i]+=bytes[i-1];

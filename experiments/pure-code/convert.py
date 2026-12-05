@@ -499,12 +499,20 @@ def lift(samples, axis):
     axis_last[..., half:] = odd
 
 
-def front_detail(scene, resolution, focus, budget, vertices, faces, material):
+def front_detail(scene, resolution, focus, budget, vertices, faces, material, chroma):
     origin, coeff, depth = front_samples(scene, resolution, vertices, faces, material)
     height, width = (2 * v for v in depth.shape)
     priority = np.empty_like(coeff)
     gains = np.array([1, 1, 1, 1, 1, 1, .6, .6, .8, .8], dtype=np.float32)[:, None, None]
     steps = np.array([1, 1, 1, 2, 2, 2, 2, 2, 2, 2], dtype=np.float32)[:, None, None]
+    if chroma:
+        # Encode shared brightness corrections once. The two colour differences
+        # keep painted edges and highlights independent of the grey correction.
+        red, green, blue = coeff[:3].copy()
+        coeff[0] = .25 * red + .5 * green + .25 * blue
+        coeff[1] = .5 * (red - green)
+        coeff[2] = .5 * (blue - green)
+        gains[:3, 0, 0] = [1.5, 1.1, 1.1]
     for level in range(3):
         h, w = height >> level, width >> level
         plane = coeff[:, :h, :w]
@@ -540,8 +548,11 @@ def front_detail(scene, resolution, focus, budget, vertices, faces, material):
                 high, best = middle, data
             else:
                 low = middle
-    return dict(origin=origin.round(10).tolist(), resolution=resolution, size=[width, height],
-                data=base64.b85encode(best).decode("ascii")), len(best)
+    spec = dict(origin=origin.round(10).tolist(), resolution=resolution, size=[width, height],
+                data=base64.b85encode(best).decode("ascii"))
+    if chroma:
+        spec["chroma"] = True
+    return spec, len(best)
 
 
 def convert(args):
@@ -578,11 +589,14 @@ def convert(args):
     detail_bytes = 0
     if args.detail_budget:
         fit["detail"] = dict(origin=[0., 0.], resolution=args.detail_resolution, size=[999, 999], data="")
+        if args.detail_chroma:
+            fit["detail"]["chroma"] = True
         # Allow room for the actual origin's decimal precision and base85 expansion.
         budget = (args.detail_budget - len(program().encode("utf-8")) - 32) * 4 // 5
         colours = palette[material] if palette_size else material
         fit["detail"], detail_bytes = front_detail(scene, args.detail_resolution, args.detail_focus, budget,
-                                                  vertices / resolution + origin, net_faces(field, cells), colours[groups])
+                                                  vertices / resolution + origin, net_faces(field, cells),
+                                                  colours[groups], args.detail_chroma)
     content = program()
     if args.detail_budget and len(content.encode("utf-8")) > args.detail_budget:
         raise ValueError("fitted program exceeds its byte budget")
@@ -605,6 +619,7 @@ def main():
     parser.add_argument("--seal", type=float, default=.25, help="shell repair distance in cells, 0–0.5")
     parser.add_argument("--seed", type=int, default=0, help="deterministic fitting seed")
     parser.add_argument("--detail-budget", type=int, default=0, help="fit +Z detail within this total HTML byte limit")
+    parser.add_argument("--detail-chroma", action="store_true", help="fit brightness and colour differences separately")
     parser.add_argument("--detail-resolution", type=int, default=256, help="detail samples per normalized model unit")
     parser.add_argument("--detail-focus", type=float, nargs=4, action="append", default=[],
                         metavar=("LEFT", "BOTTOM", "RIGHT", "TOP"), help="prioritize a rectangle in the +Z field (0–1)")
@@ -615,6 +630,8 @@ def main():
         parser.error("precision must be 2–63, palette 0–256, seal 0–0.5, and seed nonnegative")
     if args.detail_budget < 0 or not 32 <= args.detail_resolution <= 640:
         parser.error("detail budget must be nonnegative and detail resolution must be 32–640")
+    if args.detail_chroma and not args.detail_budget:
+        parser.error("--detail-chroma needs --detail-budget")
     if any(not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1) for x0, y0, x1, y1 in args.detail_focus):
         parser.error("detail rectangles must be ordered within 0–1")
     if args.input.resolve() == args.output.resolve() or args.output.resolve() == HERE / "viewer.html":
