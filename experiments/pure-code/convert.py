@@ -16,6 +16,8 @@ from scipy.cluster.vq import kmeans2
 from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
+from symmetry import detect, material_pairs, shape_code, sign_bytes
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "meshy-wasm-pipeline" / "tools"))
 from glb import Glb
@@ -251,11 +253,19 @@ def raster_axis(vertices, axis, distance, votes, valid, links):
     valid.transpose(axes)[:] += weights[:, :, None]
 
 
-def fit_field(vertices, resolution, precision, seal):
+def fit_field(vertices, resolution, precision, seal, mirror=None, step=1):
     margin = np.array([2.00017, 2.00029, 2.00053])
     origin = vertices.min(axis=(0, 1)) - margin / resolution
+    if mirror is not None:
+        axis, centre = mirror
+        extent = np.max(abs(vertices[..., axis] - centre)) * resolution + margin[axis]
+        mirrored_cells = int(np.ceil(2 * extent / step)) * step
+        origin[axis] = centre - mirrored_cells / (2 * resolution)
     grid_vertices = (vertices - origin) * resolution
-    dims = tuple(int(v) for v in np.ceil(grid_vertices.max(axis=(0, 1)) + margin + 1))
+    dims = np.ceil(grid_vertices.max(axis=(0, 1)) + margin + 1).astype(int)
+    if mirror is not None:
+        dims[axis] = mirrored_cells + 1
+    dims = tuple(dims)
     if np.prod(dims) > 32_000_000:
         raise ValueError("the fitting grid exceeds 32 million nodes; lower the resolution")
     distance = np.ones(dims, dtype=np.float32)
@@ -369,16 +379,44 @@ def surface_colours(scene, positions, resolution, seed):
     return colours
 
 
-def material_fit(scene, field, origin, resolution, step, palette_size, seed):
+def material_fit(scene, field, origin, resolution, step, palette_size, seed, mirror=None, frame=None,
+                 shape_savings=0):
     cells, vertices = net_vertices(field)
-    colours = surface_colours(scene, vertices / resolution + origin, resolution, seed)
+    positions = vertices / resolution + origin
+    if frame is not None:
+        positions = positions @ frame.T
+    colours = surface_colours(scene, positions, resolution, seed)
     dims = (np.array(field.shape) - 2) // step + 1
     keys = np.ravel_multi_index((cells // step).T, dims)
-    _, groups, counts = np.unique(keys, return_inverse=True, return_counts=True)
+    keys, groups, counts = np.unique(keys, return_inverse=True, return_counts=True)
     anchors = np.column_stack([np.bincount(groups, weights=channel, minlength=len(counts)) / counts
                                for channel in colours.T])
+    material, palette = material_palette(anchors, palette_size, seed)
+    ordinary, predict = material_code(material, palette)
+    decoded = palette[material] if palette is not None else material
+    result = (ordinary, palette, predict, decoded, None)
+    report = dict(ordinary_bytes=len(ordinary), regions=len(keys))
+    if mirror is not None:
+        base, mapping, first, corrected = material_pairs(keys, dims, mirror, anchors)
+        fitted, palette = material_palette(np.concatenate((base, anchors[corrected])), palette_size, seed)
+        base_codes = fitted[:len(base)]
+        codes = base_codes[mapping]
+        secondary = first[mapping] != np.arange(len(keys))
+        changed = np.zeros(len(codes), dtype=bool)
+        changed[corrected] = True
+        prefix = (b"" if palette is None else palette.tobytes()) + base_codes.T.tobytes()
+        sparse = np.packbits(changed[secondary]).tobytes() + fitted[len(base):].tobytes()
+        packed = zlib.compress(prefix + sparse, 9)
+        report.update(mirrored_bytes=len(packed), shared_regions=len(base), corrected_regions=len(corrected))
+        if len(packed) + 22 < len(ordinary) + shape_savings // 2:
+            codes[corrected] = fitted[len(base):]
+            result = (packed, palette, False, palette[codes] if palette is not None else codes, mirror)
+    return result, (cells, positions, groups), report
+
+
+def material_palette(anchors, palette_size, seed):
     if not palette_size or len(anchors) <= palette_size:
-        return np.rint(anchors * 255).astype(np.uint8), None, (cells, vertices, groups)
+        return np.rint(anchors * 255).astype(np.uint8), None
     weighted = (anchors * CHANNEL_WEIGHTS).astype(np.float32)
     rng = np.random.default_rng(seed)
     training = weighted[rng.choice(len(weighted), min(8000, len(weighted)), replace=False)]
@@ -392,14 +430,23 @@ def material_fit(scene, field, origin, resolution, step, palette_size, seed):
     palette = np.rint(np.clip(centres / CHANNEL_WEIGHTS, 0, 1) * 255).astype(np.uint8)
     palette = np.unique(palette, axis=0)
     _, ids = cKDTree(palette / np.float32(255) * CHANNEL_WEIGHTS).query(weighted)
-    return ids.astype(np.uint8), palette, (cells, vertices, groups)
+    return ids.astype(np.uint8), palette
+
+
+def material_code(material, palette):
+    pack = np.ascontiguousarray(material.T)
+    if palette is not None:
+        return zlib.compress(palette.tobytes() + pack.tobytes(), 9), False
+    delta = np.diff(pack, axis=1, prepend=np.zeros_like(pack[:, :1]))
+    return min((zlib.compress(pack.tobytes(), 9), False),
+               (zlib.compress(delta.tobytes(), 9), True), key=lambda option: len(option[0]))
 
 
 def field_code(field):
     """Keep the smallest lossless representation of the signed field crossings."""
     delta = np.diff(field, axis=2, prepend=np.zeros_like(field[:, :, :1]))
     inside = field < 0
-    signs = np.packbits(inside, axis=2).transpose(2, 0, 1).tobytes()
+    signs = sign_bytes(inside)
     magnitudes = np.abs(field[crossing_band(inside)]).tobytes()
     options = [(zlib.compress(field.tobytes(), 9), "raw"), (zlib.compress(delta.tobytes(), 9), "delta"),
                (zlib.compress(signs + magnitudes, 9), "band")]
@@ -449,7 +496,7 @@ def net_faces(field, cells):
     return np.concatenate(faces)
 
 
-def front_samples(scene, resolution, vertices, faces, material):
+def front_samples(scene, resolution, vertices, faces, material, smooth):
     """Measure front-facing material residuals against the reconstructed surface."""
     origin = scene.triangles[..., :2].min(axis=(0, 1)) - 2 / resolution
     extent = (scene.triangles[..., :2].max(axis=(0, 1)) - origin) * resolution + 2.5
@@ -474,6 +521,14 @@ def front_samples(scene, resolution, vertices, faces, material):
     for corner in faces.T:
         np.add.at(vertex_normals, corner, cross)
     vertex_normals /= np.maximum(np.linalg.norm(vertex_normals, axis=1, keepdims=True), 1e-8)
+    if smooth:
+        smoothed = vertex_normals.copy()
+        for a, b in zip(faces.T, np.roll(faces, -1, axis=1).T):
+            similarity = np.einsum("ni,ni->n", vertex_normals[a], vertex_normals[b])
+            weight = np.maximum(0, similarity - .72)[:, None] * .9
+            np.add.at(smoothed, a, weight * vertex_normals[b])
+            np.add.at(smoothed, b, weight * vertex_normals[a])
+        vertex_normals = smoothed / np.maximum(np.linalg.norm(smoothed, axis=1, keepdims=True), 1e-8)
     fit_normals = np.einsum("ni,nij->nj", fit_bary[mask], vertex_normals[fit_corners])
     fit_normals /= np.maximum(np.linalg.norm(fit_normals, axis=1, keepdims=True), 1e-8)
     samples = np.zeros((height, width, 10), dtype=np.float32)
@@ -499,8 +554,8 @@ def lift(samples, axis):
     axis_last[..., half:] = odd
 
 
-def front_detail(scene, resolution, focus, budget, vertices, faces, material, chroma):
-    origin, coeff, depth = front_samples(scene, resolution, vertices, faces, material)
+def front_detail(scene, resolution, focus, budget, vertices, faces, material, chroma, smooth):
+    origin, coeff, depth = front_samples(scene, resolution, vertices, faces, material, smooth)
     height, width = (2 * v for v in depth.shape)
     priority = np.empty_like(coeff)
     gains = np.array([1, 1, 1, 1, 1, 1, .6, .6, .8, .8], dtype=np.float32)[:, None, None]
@@ -558,31 +613,47 @@ def front_detail(scene, resolution, focus, budget, vertices, faces, material, ch
 def convert(args):
     scene = Scene(args.input)
     resolution, step = args.resolution, args.material_step
-    origin, field = fit_field(scene.triangles, resolution, args.precision, args.seal)
-    geo_bytes, shape_encoding = field_code(field)
-    material, palette, (cells, vertices, groups) = material_fit(scene, field, origin, resolution, step,
-                                                               args.palette, args.seed)
+    symmetry = None if args.no_symmetry else detect(scene, closest_barycentric, args.seed)
+    stats = None if symmetry is None else symmetry[3]
+    for candidate in (symmetry, None) if symmetry is not None else (None,):
+        axis, centre, frame = (None, 0, None) if candidate is None else candidate[:3]
+        mirror = None if axis is None else (axis, centre)
+        triangles = scene.triangles if frame is None else scene.triangles @ frame
+        origin, field = fit_field(triangles, resolution, args.precision, args.seal, mirror, step)
+        geo_bytes, shape_encoding = field_code(field)
+        shape_report = dict(ordinary_bytes=len(geo_bytes))
+        shape_mirror = None
+        if mirror is not None:
+            shared, updated, report = shape_code(field, axis, crossing_band, args.mirror_tolerance)
+            shape_report.update(report, mirrored_bytes=len(shared))
+            if len(shared) + 45 < len(geo_bytes):
+                geo_bytes, field, shape_mirror = shared, updated, axis
+                shape_encoding = "mirror"
+        materials, (cells, positions, groups), material_report = material_fit(
+            scene, field, origin, resolution, step, args.palette, args.seed, axis, frame,
+            shape_report["ordinary_bytes"] - len(geo_bytes))
+        mat_bytes, palette, material_prediction, colours, material_mirror = materials
+        if mirror is None or shape_mirror is not None or material_mirror is not None:
+            break
     palette_size = 0 if palette is None else len(palette)
-    # Channel-major packing keeps the direct-colour fit's smooth channels together.
-    pack = np.ascontiguousarray(material.T)
-    if palette_size:
-        mat_bytes = zlib.compress(palette.tobytes() + pack.tobytes(), 9)
-        material_prediction = False
-    else:
-        # Adjacent regions are often similar. Keep the predictor only when it reduces size.
-        delta = np.diff(pack, axis=1, prepend=np.zeros_like(pack[:, :1]))
-        mat_bytes, material_prediction = min(
-            (zlib.compress(pack.tobytes(), 9), False),
-            (zlib.compress(delta.tobytes(), 9), True),
-            key=lambda option: len(option[0]),
-        )
     encode = lambda data: base64.b85encode(data).decode("ascii")
     fit = dict(size=field.shape, origin=origin.round(10).tolist(), resolution=resolution,
                predicted=shape_encoding == "delta", shapeBand=shape_encoding == "band",
                materialStep=step, paletteSize=palette_size,
                materialPrediction=material_prediction,
                shape=encode(geo_bytes), material=encode(mat_bytes))
+    if shape_mirror is not None:
+        fit["shapeMirror"] = shape_mirror
+        if args.mirror_tolerance:
+            fit["distanceStep"] = 2 * args.mirror_tolerance + 1
+        if shape_report["repeated_blocks"]:
+            fit["repeatShape"] = True
+    if material_mirror is not None:
+        fit["materialMirror"] = material_mirror
+    if frame is not None:
+        fit["frame"] = frame.round(9).ravel().tolist()
     html = (HERE / "viewer.html").read_text(encoding="utf-8")
+
     def program():
         return html.replace("/* FIT */ null", json.dumps(fit, separators=(",", ":")))
 
@@ -593,10 +664,9 @@ def convert(args):
             fit["detail"]["chroma"] = True
         # Allow room for the actual origin's decimal precision and base85 expansion.
         budget = (args.detail_budget - len(program().encode("utf-8")) - 32) * 4 // 5
-        colours = palette[material] if palette_size else material
         fit["detail"], detail_bytes = front_detail(scene, args.detail_resolution, args.detail_focus, budget,
-                                                  vertices / resolution + origin, net_faces(field, cells),
-                                                  colours[groups], args.detail_chroma)
+                                                  positions, net_faces(field, cells),
+                                                  colours[groups], args.detail_chroma, shape_mirror is not None)
     content = program()
     if args.detail_budget and len(content.encode("utf-8")) > args.detail_budget:
         raise ValueError("fitted program exceeds its byte budget")
@@ -605,7 +675,8 @@ def convert(args):
         out.write(content)
     print(json.dumps({"bytes": args.output.stat().st_size, "shape_bytes": len(geo_bytes),
                       "material_bytes": len(mat_bytes), "detail_bytes": detail_bytes, "palette_entries": palette_size,
-                      "grid": field.shape, "material_regions": len(material)}))
+                      "grid": field.shape, "shape": shape_report, "material": material_report,
+                      "symmetry": stats}))
 
 
 def main():
@@ -618,6 +689,9 @@ def main():
     parser.add_argument("--palette", type=int, default=96, help="material palette size, 1–256, or 0 for direct fits")
     parser.add_argument("--seal", type=float, default=.25, help="shell repair distance in cells, 0–0.5")
     parser.add_argument("--seed", type=int, default=0, help="deterministic fitting seed")
+    parser.add_argument("--no-symmetry", action="store_true", help="use independent geometry and material fits")
+    parser.add_argument("--mirror-tolerance", type=int, default=0,
+                        help="maximum rounding error for mirrored crossing distances, in quantization steps")
     parser.add_argument("--detail-budget", type=int, default=0, help="fit +Z detail within this total HTML byte limit")
     parser.add_argument("--detail-chroma", action="store_true", help="fit brightness and colour differences separately")
     parser.add_argument("--detail-resolution", type=int, default=256, help="detail samples per normalized model unit")
@@ -632,6 +706,8 @@ def main():
         parser.error("detail budget must be nonnegative and detail resolution must be 32–640")
     if args.detail_chroma and not args.detail_budget:
         parser.error("--detail-chroma needs --detail-budget")
+    if not 0 <= args.mirror_tolerance <= 4:
+        parser.error("mirror tolerance must be 0–4")
     if any(not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1) for x0, y0, x1, y1 in args.detail_focus):
         parser.error("detail rectangles must be ordered within 0–1")
     if args.input.resolve() == args.output.resolve() or args.output.resolve() == HERE / "viewer.html":

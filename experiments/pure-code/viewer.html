@@ -95,10 +95,103 @@ function crossingField(shape,nx,ny,nz) {
   return field;
 }
 
+function mirroredField(data, size, axis, repeats, distanceStep=1) {
+  const order=[axis,...[0,1,2].filter(i=>i!==axis)];
+  const [nx,ny,nz]=order.map(i=>size[i]);
+  const half=Math.ceil(nx/2), tail=nx-half, sx=ny*nz;
+  const block=24, by=Math.ceil(ny/block), bz=Math.ceil(nz/block);
+  const shifts=repeats ? 4*Math.ceil(tail/block)*by*bz : 0;
+  const baseRows=half*ny, tailRows=tail*ny, levels=Math.ceil(nz/8);
+  const tailStart=shifts+baseRows*levels;
+  const grid=new Int8Array(nx*sx);
+  function source(x,y,z) {
+    let a=x-half, b=y, c=z;
+    if (repeats) {
+      const start=Math.floor(a/block)*block;
+      const patch=4*((start/block*by+Math.floor(y/block))*bz+Math.floor(z/block));
+      if (data[patch+3]) a=start+Math.min(start+block,tail)-1-a;
+      a+=data[patch]<<24>>24;
+      b+=data[patch+1]<<24>>24;
+      c+=data[patch+2]<<24>>24;
+    }
+    return a>=0 && a<tail && b>=0 && b<ny && c>=0 && c<nz
+      ? ((tail-1-a)*ny+b)*nz+c : -1;
+  }
+  for (let x=0;x<nx;x++) for (let y=0;y<ny;y++) for (let z=0;z<nz;z++) {
+    const mask=128>>(z&7), i=(x*ny+y)*nz+z;
+    const tailBit=tailStart+(z>>3)*tailRows+(x-half)*ny+y;
+    const inside=x<half ? data[shifts+(z>>3)*baseRows+x*ny+y]&mask
+      : Boolean(data[tailBit]&mask)!==(grid[source(x,y,z)]<0);
+    grid[i]=inside ? -1 : 1;
+  }
+  let at=tailStart+tailRows*levels;
+  for (let x=0;x<nx;x++) for (let y=0;y<ny;y++) for (let z=0;z<nz;z++) {
+    const i=(x*ny+y)*nz+z, inside=grid[i]<0;
+    if ((x>0 && (grid[i-sx]<0)!==inside) || (x+1<nx && (grid[i+sx]<0)!==inside) ||
+        (y>0 && (grid[i-nz]<0)!==inside) || (y+1<ny && (grid[i+nz]<0)!==inside) ||
+        (z>0 && (grid[i-1]<0)!==inside) || (z+1<nz && (grid[i+1]<0)!==inside)) {
+      const distance=x<half ? data[at++] : Math.max(1,
+        (Math.abs(grid[source(x,y,z)])||1)+(data[at++]<<24>>24)*distanceStep);
+      grid[i]*=distance;
+    }
+  }
+  if (at!==data.length) throw Error('Invalid mirrored shape field');
+  if (axis===0) return grid;
+  const layout=[size[1]*size[2],size[2],1];
+  const [dx,dy,dz]=order.map(i=>layout[i]);
+  const field=new Int8Array(grid.length);
+  for (let x=0;x<nx;x++) for (let y=0;y<ny;y++) for (let z=0;z<nz;z++) {
+    field[x*dx+y*dy+z*dz]=grid[(x*ny+y)*nz+z];
+  }
+  return field;
+}
+
+function expandMaterial(materials, occupied, dims, axis, paletteBytes) {
+  const stride=[dims[1]*dims[2],dims[2],1];
+  const offset=[];
+  for (let x=-2;x<=2;x++) for (let y=-2;y<=2;y++) for (let z=-2;z<=2;z++) {
+    if (x*x+y*y+z*z<=6) offset.push([x*x+y*y+z*z,x,y,z]);
+  }
+  offset.sort((a,b)=>a[0]-b[0]);
+  const left=new Set(occupied.filter(key=>2*(Math.floor(key/stride[axis])%dims[axis])<=dims[axis]-1));
+  const keys=occupied.map(key=>{
+    if (left.has(key)) return key;
+    const p=stride.map((step,i)=>Math.floor(key/step)%dims[i]);
+    p[axis]=dims[axis]-1-p[axis];
+    for (const [,x,y,z] of offset) {
+      const a=p[0]+x, b=p[1]+y, c=p[2]+z;
+      if (a<0||a>=dims[0]||b<0||b>=dims[1]||c<0||c>=dims[2]) continue;
+      const candidate=a*stride[0]+b*stride[1]+c;
+      if (left.has(candidate)) return candidate;
+    }
+    return key;
+  });
+  const shared=[...new Set(keys)].sort((a,b)=>a-b);
+  const ids=new Map(shared.map((key,i)=>[key,i]));
+  const first=new Map(occupied.map((key,i)=>[key,i]));
+  const secondary=keys.map((key,i)=>first.get(key)!==i);
+  const count=paletteBytes?1:8, patch=paletteBytes+count*shared.length;
+  let at=patch+Math.ceil(secondary.filter(Boolean).length/8);
+  const expanded=new Uint8Array(paletteBytes+count*keys.length);
+  expanded.set(materials.subarray(0,paletteBytes));
+  let correction=0;
+  for (let i=0;i<keys.length;i++) {
+    const id=ids.get(keys[i]);
+    const corrected=secondary[i] && (materials[patch+(correction>>3)]&(128>>(correction&7)));
+    if (secondary[i]) correction++;
+    for (let c=0;c<count;c++) {
+      expanded[paletteBytes+c*keys.length+i]=corrected ? materials[at++] : materials[paletteBytes+c*shared.length+id];
+    }
+  }
+  if (at!==materials.length) throw Error('Invalid mirrored material field');
+  return expanded;
+}
+
 async function buildSurface(fit) {
   const [nx,ny,nz] = fit.size, sx = ny*nz, sy = nz;
-  const [shape,materials] = await Promise.all([inflate(fit.shape),inflate(fit.material)]);
-  const field = fit.shapeBand ? crossingField(shape,nx,ny,nz) : new Int8Array(shape.buffer);
+  const [shape,materialData] = await Promise.all([inflate(fit.shape),inflate(fit.material)]);
+  const field = fit.shapeMirror!==undefined ? mirroredField(shape,fit.size,fit.shapeMirror,fit.repeatShape,fit.distanceStep)
+    : fit.shapeBand ? crossingField(shape,nx,ny,nz) : new Int8Array(shape.buffer);
   if (fit.predicted) {
     for (let i=0; i<field.length; i+=nz) {
       for (let j=i+1; j<i+nz; j++) field[j] += field[j-1];
@@ -167,10 +260,30 @@ async function buildSurface(fit) {
     const len=Math.hypot(normals[i],normals[i+1],normals[i+2])||1;
     for (let j=0; j<3; j++) normals[i+j]/=len;
   }
+  if (fit.shapeMirror!==undefined) {
+    // Suppress quantization noise in smooth areas while keeping hard edges.
+    const smoothed=normals.slice();
+    for (let t=0;t<indices.length;t+=3) for (let k=0;k<3;k++) {
+      const a=3*indices[t+k], b=3*indices[t+(k+1)%3];
+      const similarity=normals[a]*normals[b]+normals[a+1]*normals[b+1]+normals[a+2]*normals[b+2];
+      const weight=.9*Math.max(0,similarity-.72);
+      for (let j=0;j<3;j++) {
+        smoothed[a+j]+=weight*normals[b+j];
+        smoothed[b+j]+=weight*normals[a+j];
+      }
+    }
+    for (let i=0;i<normals.length;i+=3) {
+      const len=Math.hypot(smoothed[i],smoothed[i+1],smoothed[i+2])||1;
+      for (let j=0;j<3;j++) normals[i+j]=smoothed[i+j]/len;
+    }
+  }
   const occupied = [...new Set(keys)].sort((a,b)=>a-b);
   const regionIds = new Map(occupied.map((key,i)=>[key,i]));
   const channels = new Uint8Array(8*keys.length);
   const stride=occupied.length, paletteBytes=fit.paletteSize*8;
+  const dims=fit.size.map(n=>Math.floor((n-2)/step)+1);
+  const materials=fit.materialMirror===undefined ? materialData
+    : expandMaterial(materialData,occupied,dims,fit.materialMirror,paletteBytes);
   if (materials.length !== paletteBytes+stride*(paletteBytes?1:8)) throw Error('Invalid material field');
   if (fit.materialPrediction) {
     for (let c=0; c<8; c++) {
@@ -183,6 +296,12 @@ async function buildSurface(fit) {
       const start=8*materials[paletteBytes+id];
       channels.set(materials.subarray(start,start+8),8*i);
     } else for (let c=0; c<8; c++) channels[8*i+c]=materials[c*stride+id];
+  }
+  if (fit.frame) {
+    for (let i=0;i<positions.length;i+=3) for (const data of [positions,normals]) {
+      const x=data[i], y=data[i+1], z=data[i+2];
+      for (let j=0;j<3;j++) data[i+j]=fit.frame[3*j]*x+fit.frame[3*j+1]*y+fit.frame[3*j+2]*z;
+    }
   }
   const detail=fit.detail && await detailField(fit.detail);
   return {positions:new Float32Array(positions), normals, indices:new Uint32Array(indices), channels, detail};

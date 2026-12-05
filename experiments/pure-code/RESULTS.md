@@ -15,6 +15,8 @@ The source is 14,531,396 bytes. The offline programs at 100, 250 and 500 kB are 
 | Previous 250 kB | 235,306 | 99.04% | 3.56 | 52.76% | 4.23 |
 | [Sharpened 250 kB](robot-250.html) | **249,796** | **99.04%** | **3.38** | **54.46%** | **3.58** |
 | [Sharpened 500 kB](robot-500.html) | **499,680** | **99.41%** | **2.34** | **69.15%** | **2.15** |
+| [Mirrored 250 kB](robot-250-sym.html) | **249,841** | **99.13%** | **3.19** | **58.31%** | **3.23** |
+| [Mirrored 500 kB](robot-500-sym.html) | **499,940** | **99.51%** | **2.22** | **71.24%** | **2.16** |
 
 The 100 kB fit makes the eye shapes, smile and dark screen rim clearer, with more definition around the badge and apron pockets. The 250 kB fit resolves the pupils, highlights, badge ring and thin apron details more clearly. Both still soften seams, tool edges and small highlights. The 100 kB fit shows more uneven shading on the screen and trim, and its silhouette overlap is 0.02 percentage points lower than before. The projected detail contributes most where the surface faces forward.
 
@@ -58,6 +60,46 @@ The six-field fits reduced some errors on the backpack and top of the head, whil
 The finer grid sharpened seams and trim around the whole body. The face still has faint grain and softer eye highlights, and the badge ring is slightly broader. Some pocket stitches, the narrow wrench edges, and the backpack and cuff seams remain softer.
 
 [Eight views](../../.evani/shots/pure-code/robot-500/all-views.png) · [Other front quarter](../../.evani/shots/pure-code/robot-500/other-front-quarter.png) · [Top](../../.evani/shots/pure-code/robot-500/top.png) · [Face close-up](../../.evani/shots/pure-code/robot-500/face-close-up.png) · [Apron close-up](../../.evani/shots/pure-code/robot-500/apron-close-up.png) · [All rounds](../../.evani/shots/pure-code/robot-500/)
+
+## Mirroring and local repeats
+
+The converter found a plane about 12.3° from the model's X plane. Its unit normal is (0.97699, −0.00796, 0.21312) and its offset is 0.00873 in the centred model, scaled so its longest dimension is 1. Across 12,000 surface samples, 87.97% found a reflected surface within 0.9% of that dimension. Of those matches, 32.51% had base colours within ΔE₀₀ 2. The colour numbers here compare source paint on opposite sides, before studio lighting.
+
+| Sampled region | Surface within tolerance | Matching paint among those surfaces |
+|---|---:|---:|
+| Legs and feet, lower centre front | 96.47% | 31.65% |
+| Apron and torso, middle centre front | 86.14% | 22.23% |
+| Back of torso, middle centre back | 94.69% | 31.58% |
+| Arms and hands, middle outer front | 49.67% | 9.06% |
+| Face and head, upper centre front | 92.21% | 44.17% |
+| Back of head, upper centre back | 96.42% | 49.21% |
+| Ear area, upper outer back | 90.48% | 1.75% |
+| Sprout area, top centre front | 16.67% | 10.00% |
+
+These are spatial samples. Regions such as the ears and sprout cover fewer samples and can include neighbouring surfaces. The leg and head shells share more geometry than the arms, whose angle and placement differ. The asymmetric paint and details on the face, apron and sprout are recovered through the material corrections and the front detail field.
+
+The shape encoder stores one half of the grid, sign flips for differences in the solid, and quantized differences at the surface crossings. It compares plain mirroring with locally shifted or same-oriented copies and uses the smaller encoding. On this robot, translated mirrored patches won. They saved another 809 compressed bytes across 37 patches at 250 kB and 4,677 across 96 patches at 500 kB.
+
+The material fit shares a base palette field between nearby reflected surface regions. A separate layer carries genuinely different samples. Material pairs whose base and emitted colours are within ΔE₀₀ 2 and whose roughness and metallic values are close share the base without a correction. The converter keeps this layer when the combined fit gains room. When neither shared encoding helps, it uses the independent fit.
+
+| Final fit | Shape savings | Cost of material sharing and corrections | Net compressed bytes freed | Approx. printable bytes freed |
+|---|---:|---:|---:|---:|
+| 250 kB | 11,205 | 1,447 | **9,758** | **12,198** |
+| 500 kB | 25,544 | 5,894 | **19,650** | **24,563** |
+
+The byte comparison uses independent shape and material encodings on the same fit grid, before front detail and HTML decoder code. The converter spends the reclaimed budget on detail. The 500 kB fit improved mean colour error and outline overlap across the eight standard views. At 250 kB, the selected fit preserves more close-matching pixels and finer frontal detail than the alternative with 3.16 mean ΔE₀₀ and 57.00% of pixels under 2. The alternate apron-priority 500 kB fit lowered the apron crop error from 2.17 to 2.13 and raised the eight-view mean from 2.22 to 2.23.
+
+| Comparison | 250 kB before | 250 kB mirrored | 500 kB before | 500 kB mirrored |
+|---|---:|---:|---:|---:|
+| Face crop mean ΔE₀₀ | 3.07 | 3.06 | 2.04 | 1.97 |
+| Apron crop mean ΔE₀₀ | 3.81 | 3.19 | 2.10 | 2.17 |
+| Other front quarter mean ΔE₀₀ | 3.82 | 3.59 | 2.53 | 2.41 |
+| Top mean ΔE₀₀ | 3.53 | 3.40 | 2.59 | 2.42 |
+
+The 250 kB close-ups show softer wrench edges and pocket stitching. The 500 kB fit still has faint grain around the eye highlights and screen rim, and some narrow tools and stitches remain softer. Both retain the offset apron details and sprout. The byte limits use LF line endings, which Git preserves for both delivered files.
+
+- 250 kB. [Eight views](../../.evani/shots/pure-code/robot-sym/250-kb/all-views.png) · [Other front quarter](../../.evani/shots/pure-code/robot-sym/250-kb/other-front-quarter.png) · [Top](../../.evani/shots/pure-code/robot-sym/250-kb/top.png) · [Face close-up](../../.evani/shots/pure-code/robot-sym/250-kb/face-close-up.png) · [Apron close-up](../../.evani/shots/pure-code/robot-sym/250-kb/apron-close-up.png)
+- 500 kB. [Eight views](../../.evani/shots/pure-code/robot-sym/500-kb/all-views.png) · [Other front quarter](../../.evani/shots/pure-code/robot-sym/500-kb/other-front-quarter.png) · [Top](../../.evani/shots/pure-code/robot-sym/500-kb/top.png) · [Face close-up](../../.evani/shots/pure-code/robot-sym/500-kb/face-close-up.png) · [Apron close-up](../../.evani/shots/pure-code/robot-sym/500-kb/apron-close-up.png)
 
 ## Earlier size versus fidelity sweep
 
@@ -107,7 +149,7 @@ Each comparison shows original, pure code and difference. Pink marks original-on
 
 ## Run it
 
-Open [robot.html](robot.html), [robot-250.html](robot-250.html), or [robot-500.html](robot-500.html) in a WebGL 2 browser. Drag or use the arrow keys to rotate. Scroll to zoom. [robot-tiny.html](robot-tiny.html) is the earlier 18.63 kB fit. All four run as local files with the network offline.
+Open [robot-250-sym.html](robot-250-sym.html) or [robot-500-sym.html](robot-500-sym.html) in a WebGL 2 browser. Drag or use the arrow keys to rotate. Scroll to zoom. The earlier [100 kB](robot.html), [250 kB](robot-250.html), [500 kB](robot-500.html), and [tiny](robot-tiny.html) fits are also available. All six run as local files with the network offline.
 
 From the project directory, use Python 3.11 or newer with NumPy, SciPy and Pillow. The existing project virtual environment was used here.
 
@@ -119,12 +161,14 @@ $env:TMP = $env:TEMP
 $env:OPENBLAS_NUM_THREADS = '1'
 $env:OMP_NUM_THREADS = '1'
 $focus = @('--detail-focus', '.23', '.32', '.76', '.92', '--detail-focus', '.30', '.63', '.70', '.87')
-node $low .\.venv\Scripts\python.exe experiments/pure-code/convert.py $source experiments/pure-code/robot.html --resolution 143 --palette 112 --precision 6 --seal .22 --detail-budget 100000 --detail-resolution 288 @focus
-node $low .\.venv\Scripts\python.exe experiments/pure-code/convert.py $source experiments/pure-code/robot-250.html --resolution 206 --palette 160 --precision 31 --seal .22 --detail-budget 250000 --detail-resolution 376 @focus
-node $low .\.venv\Scripts\python.exe experiments/pure-code/convert.py $source experiments/pure-code/robot-500.html --resolution 304 --palette 224 --precision 10 --seal .22 --detail-budget 500000 --detail-resolution 560 --detail-chroma @focus --detail-focus .33 .29 .69 .63
+$focus += @('--detail-focus', '.33', '.29', '.69', '.63')
+node $low .\.venv\Scripts\python.exe experiments/pure-code/convert.py $source experiments/pure-code/robot-250-sym.html --resolution 205 --palette 176 --precision 18 --seal .18 --detail-budget 250000 --detail-resolution 414 --detail-chroma --mirror-tolerance 3 @focus
+node $low .\.venv\Scripts\python.exe experiments/pure-code/convert.py $source experiments/pure-code/robot-500-sym.html --resolution 308 --palette 256 --precision 14 --seal .18 --detail-budget 500000 --detail-resolution 570 --detail-chroma --mirror-tolerance 3 @focus
 ```
 
 Convert another supported model by replacing the input and output paths. `--resolution` controls the shape grid. `--precision` controls distance quantization. `--palette` limits the fitted material colours, with `0` selecting direct region coefficients. `--material-step` groups adjacent regions to reduce size. `--seal` controls how much the fitting pass closes thin shells.
+
+Symmetry is detected automatically. `--mirror-tolerance` limits rounding on the mirrored side to the given number of distance quantization steps. Its default of zero preserves the fitted crossings. Use `--no-symmetry` to fit all regions independently. The earlier exact build commands are in the results at commit `695f389`.
 
 `--detail-budget` caps the entire HTML file in bytes and enables the +Z correction fit. `--detail-resolution` controls the density of that fit. `--detail-chroma` encodes brightness and colour differences separately. Each `--detail-focus` takes left, bottom, right and top coordinates from 0 to 1 in the normalized projection. Set the rectangles for the new model's features or omit them for uniform spatial priority. Overlapping rectangles increase their shared area's priority.
 
