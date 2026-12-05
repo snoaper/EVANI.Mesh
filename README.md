@@ -134,6 +134,15 @@ It doesn't start by itself after a restart of the PC: run `emesh` again. While i
   once (the first is the main picture). In the Evani tab press *Add angle*, then pick the picture in the list. Each
   has a small remove button. See *Several pictures* below for what it does and what it costs.
 
+## What it is good at
+
+Tested on 13 objects in 11 categories (December 2026, [`docs/capability-eval.md`](docs/capability-eval.md)):
+people, robots, animals, birds, furniture, buildings and props come out very well; cars, weapons with engraving,
+simple boats and trees are OK; dense thin detail (full ship rigging, chains, small print) is poor. Rigging and the
+animation library work only on two-legged standing characters. Evani's prompt engine reads
+[`backend/emesh/capability.json`](backend/emesh/capability.json) and
+[`docs/for-evani-prompt-engine.md`](docs/for-evani-prompt-engine.md).
+
 ## Getting the best results
 
 - **Use a three-quarter view.** A picture from slightly to one side and slightly above shows the front, one side and

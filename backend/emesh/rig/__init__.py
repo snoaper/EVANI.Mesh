@@ -193,6 +193,22 @@ REFUSAL = ("This doesn't look like a standing character, so it can't be rigged. 
            "Rigging works on people and creatures standing upright with their arms away from the body.")
 
 
+# A standing two-legged character is much shallower front to back than it is tall (people and robots measured
+# 0.26-0.34 in the December 2026 capability test). Four-legged animals and birds are about as long as they are
+# tall or longer (horse 1.05, dog 1.22, parrot 1.28): the pose finder can still "find" a body on their front picture
+# (the horse scored 0.32), so the depth is checked even then.
+MAX_POSE_DEPTH = 0.6
+
+
+def standing_shape(meta: dict, source: str) -> bool:
+    """Does the model's box look like a standing character? meta: rig_render's bbox (X width, Y depth, Z up)."""
+    lo, hi = meta["bbox_min"], meta["bbox_max"]
+    width, depth, height = hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]
+    if source == "pose":
+        return depth <= MAX_POSE_DEPTH * height
+    return height >= 1.3 * max(width, depth)
+
+
 def assess(settings: config.Settings, m, progress=None) -> dict:
     """Is this a standing character? The front picture and joint search rigging itself uses, so the page can
     grey out "Rig and animate" ahead of time and never disagree with what rigging would do.
@@ -224,11 +240,7 @@ def assess(settings: config.Settings, m, progress=None) -> dict:
                 # Keep the found face points for the picture only; the head is placed from the outline instead.
                 joints["face_unused"] = {k: world.pop(k) for k in FACE if k in world}
                 world["nose"] = head_from_outline(world, meta)
-    standing = True
-    if joints["source"] != "pose":
-        lo, hi = meta["bbox_min"], meta["bbox_max"]
-        width, depth, height = hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]
-        standing = height >= 1.3 * max(width, depth)
+    standing = standing_shape(meta, joints["source"])
     return {"standing": standing, "reason": None if standing else REFUSAL, "joints": joints, "meta": meta,
             "note": note, "front": front}
 

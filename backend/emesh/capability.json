@@ -1,0 +1,334 @@
+{
+  "schema": "evani-capability/1",
+  "id": "emesh",
+  "name": "E.Mesh",
+  "version": "0.1.0",
+  "updated": "2026-12-05",
+  "summary": "Local picture-to-3D generator. One picture of one object (or up to four pictures of it) becomes a textured 3D model with PBR materials (GLB, OBJ, FBX), made on this PC's own NVIDIA card with TRELLIS.2-4B. Standing two-legged characters can then be auto-rigged (22-bone humanoid skeleton, game-standard bone names) and given 4 preset clips plus any of 423 retargeted Meshy library animations. Runs offline once installed; no cloud, no credits.",
+  "evidence": "docs/capability-eval.md (13 objects in 11 categories, December 2026, scored 1-5) and docs/for-evani-prompt-engine.md",
+  "inputs": {
+    "picture": "PNG, JPG or WebP, up to 25 MB. One object or character, whole in frame with margin, plain light background, even light, three-quarter view from slightly above. About 1024 px on the long side is enough.",
+    "text": "No text-to-3D of its own: make the picture first (Evani's generate_image, plain background, three-quarter view), then send the picture.",
+    "extra_views": "Up to 3 more pictures of the same object from other angles (4 in all). Roughly 2x the time; helps only when an important side is hidden in the main picture.",
+    "options": {
+      "quality": {
+        "fast": "512 grid, 8 steps, 150k faces",
+        "standard": "1024 cascade, 200k faces (default on 8-15 GB cards)",
+        "high": "1536 cascade, 500k faces (default on 16 GB+ cards); about 3-4x Standard's time"
+      },
+      "texture_size": [
+        1024,
+        2048,
+        4096
+      ],
+      "seed": "integer; another seed gives another guess for the hidden sides"
+    }
+  },
+  "outputs": {
+    "model": "GLB with base colour, metallic and roughness textures (always); emissive map when the picture has glowing parts",
+    "on_request": [
+      "OBJ (zipped with material and textures)",
+      "FBX",
+      "rigged animated GLB",
+      "rigged animated FBX",
+      "animated_library.glb/.fbx with the picked library clips"
+    ],
+    "typical_size": "12-20 MB GLB, 150k-200k triangles at Standard; 55-60 MB at High with 4096 textures"
+  },
+  "good_for": [
+    {
+      "what": "People and humanoid characters (stylised or realistic-stylised), standing in an A-pose",
+      "scores": "shape 5, texture 4, detail 4, rig 4",
+      "rig": true,
+      "examples": [
+        "knight in plate armour",
+        "villager woman"
+      ]
+    },
+    {
+      "what": "Stylised robots and mascots",
+      "scores": "shape 5, texture 4, detail 4, rig 5",
+      "rig": true,
+      "examples": [
+        "cartoon robot",
+        "robot gardener"
+      ]
+    },
+    {
+      "what": "Four-legged animals (model only, no rig)",
+      "scores": "shape 5, texture 4, detail 4",
+      "rig": false,
+      "examples": [
+        "golden retriever",
+        "horse"
+      ]
+    },
+    {
+      "what": "Birds and creatures (model only, no rig)",
+      "scores": "shape 5, texture 5, detail 4",
+      "rig": false,
+      "examples": [
+        "macaw parrot"
+      ]
+    },
+    {
+      "what": "Furniture with clear solid shapes",
+      "scores": "shape 5, texture 3, detail 4 (colours can drift)",
+      "rig": false,
+      "examples": [
+        "mid-century armchair"
+      ]
+    },
+    {
+      "what": "Stylised buildings and chunky props",
+      "scores": "shape 5, texture 4-5, detail 4",
+      "rig": false,
+      "examples": [
+        "fantasy cottage",
+        "treasure chest"
+      ]
+    }
+  ],
+  "ok_for": [
+    {
+      "what": "Cars and other vehicles",
+      "scores": "shape 4, texture 3, detail 3",
+      "why": "right shape and wheels; flat paint, soft panel lines and lights",
+      "examples": [
+        "red sports car"
+      ]
+    },
+    {
+      "what": "Weapons and tools with engraving or filigree",
+      "scores": "shape 4, texture 4, detail 3",
+      "why": "shape right, small ornament softened to bumps",
+      "examples": [
+        "ornate longsword"
+      ]
+    },
+    {
+      "what": "Simple boats with a few ropes",
+      "scores": "shape 4, texture 4, detail 3",
+      "why": "hull, cabin, mast and sail good; ropes 2-3x too thick, pulleys become blobs",
+      "examples": [
+        "fishing boat"
+      ]
+    },
+    {
+      "what": "Trees and leafy plants",
+      "scores": "shape 3, texture 3, detail 3",
+      "why": "trunk and base good; canopy simplified into clumps of one flat green, proportions can shift",
+      "examples": [
+        "oak tree"
+      ]
+    },
+    {
+      "what": "Objects whose exact colour matters",
+      "why": "when the picture can't be lined up with the model, colours drift (teal became dark blue)"
+    }
+  ],
+  "poor_for": [
+    {
+      "what": "Dense thin structures: full ship rigging, wire fences, chains, antennas, spokes, loose hair strands",
+      "scores": "detail 2",
+      "why": "thinner than one cell of the 3D grid (1/1024 of the object at Standard, 1/1536 at High): chunky, broken or webbed; High helps only a little",
+      "examples": [
+        "pirate ship with full rigging"
+      ]
+    },
+    {
+      "what": "Small printed text, logos and fine engraving",
+      "why": "blurred or lost"
+    },
+    {
+      "what": "Rigging or animating anything that isn't a two-legged standing character",
+      "why": "only a humanoid skeleton exists; four-legged animals, birds and objects are refused for rigging (the model itself is still made)"
+    }
+  ],
+  "not_for": [
+    "Rigging anything that is not a two-legged character standing upright with its arms away from the body (four-legged animals, birds, vehicles, props are refused for rigging; the model itself is still made)",
+    "Exact CAD-like or measured objects (no real-world scale, no precise dimensions, no separate parts)",
+    "Whole scenes, rooms, landscapes or several objects in one picture",
+    "Text, logos or small print that must stay readable",
+    "Models that must be split into moving parts (doors, wheels, turrets): the result is one fused mesh",
+    "Low-poly game-ready topology: the mesh is dense (about 200k triangles) and triangulated; decimate or retopologise for real-time use"
+  ],
+  "hardware": {
+    "spec_file": "backend/emesh/hardware_spec.json",
+    "needs": {
+      "gpu": "NVIDIA with at least 8 GB of memory (min_vram_mb 7500)",
+      "driver": "NVIDIA driver 570 or newer (CUDA 12.8)",
+      "ram": "32 GB or more (min_total_mb 30000)",
+      "os": "Windows 11 64-bit (build 22000+)",
+      "disk": "about 35 GB free for a new install (18 GB weights, 12 GB Python environment and tools, 5 GB room)"
+    },
+    "tiers": [
+      {
+        "vram": "under 8 GB",
+        "result": "not offered"
+      },
+      {
+        "vram": "8-15 GB",
+        "result": "Standard by default, low-memory mode"
+      },
+      {
+        "vram": "16-23 GB",
+        "result": "High by default, low-memory mode"
+      },
+      {
+        "vram": "24 GB and up",
+        "result": "High by default, whole model on the card"
+      }
+    ],
+    "check_without_installing": "python setup/hwcheck.py --json   (standard library only; exit 0 = can run, 3 = can't, with what is missing)",
+    "offer_rule": "Offer E.Mesh only when hwcheck passes (or resource_check shows an NVIDIA card with >= 7.5 GB and >= 30 GB RAM). On a PC that falls short, don't mention it."
+  },
+  "install": {
+    "installed_when": [
+      "<EVANI.Mesh>/.venv/Scripts/python.exe exists",
+      "<EVANI.Mesh>/emesh.local.json has \"setup_done\": true",
+      "the weights folder holds hf/hub/models--microsoft--TRELLIS.2-4B (default <EVANI.Mesh>/models, or emesh.local.json models_dir / EMESH_MODELS_DIR)",
+      "<EVANI.Mesh>/vendor/blender/blender.exe exists (needed for rigging, animation and FBX)"
+    ],
+    "check_command": "emesh setup --check   (hardware check and model choice only; installs nothing)",
+    "install_command": "emesh setup   (run in the EVANI.Mesh folder; checks hardware first and installs nothing on a PC that can't run it; downloads about 25 GB: Python 3.11 env, PyTorch 2.8 cu128, TRELLIS.2 Windows build, weights, portable Blender 4.5)",
+    "install_time": "about 30-60 minutes, mostly downloads; internet needed only for setup",
+    "needs_before": [
+      "git",
+      "uv or the Python 3.11 launcher (py)"
+    ],
+    "ask_first": "Installing is the user's decision: if E.Mesh fits the job and the PC can run it but it is not installed, ask the user (plain card: about 25 GB download, 30-60 minutes) before running emesh setup."
+  },
+  "start": {
+    "command": "emesh   (in the EVANI.Mesh folder; same as 'emesh start')",
+    "url": "http://127.0.0.1:8931/   (web page at /app/, API at /api/)",
+    "port_env": "EMESH_PORT (default 8931). One server per PC is the norm: if /api/health answers on 8931, use it; don't start a second one on the same outputs folder.",
+    "health": "GET /api/health -> {engine, model, gpu, vram_free_mb, busy, queued, anim_library (clip count), blender, hardware{ok, problems, summary}}",
+    "not_running": "The E.Mesh tab's status line says the server is not running; start it with 'emesh' (it is not started automatically after a reboot). Never stop a server the owner started.",
+    "stop": "Ctrl+C in its window, or stop the process you started by its PID"
+  },
+  "requests": {
+    "http": {
+      "base": "http://127.0.0.1:8931",
+      "make_model": "POST /api/models  multipart: file=<picture>, views=<extra picture> (0-3 times), name, quality=fast|standard|high, seed, texture_size=1024|2048|4096  -> model {id, state:'queued', ...}",
+      "from_inbox": "POST /api/inbox/generate  JSON {name: '<picture in EVANI.Mesh/inbox>', views: [...], quality, seed, texture_size}",
+      "status": "GET /api/models/{id} -> {state: queued|running|done|failed|cancelled, task: generate|rig|anim|export, progress 0-1, stage (plain words), result{generate{seconds, peak_vram_mb, mesh{vertices, faces}}, character{standing, reason}, rig{...}, anim{...}}, urls{glb, rigged, riglib, obj, fbx, ...}}",
+      "rig": "POST /api/models/{id}/rig  JSON {preset: 'humanoid'}  (a non-character comes back done with result.rig.refused = plain reason)",
+      "library": "GET /api/animlib -> {ready, clips: [{id, name, cat, catName, group, dur}]}",
+      "add_animations": "POST /api/models/{id}/anims  JSON {add: [clip ids, up to 20], remove: [ids]}  (needs a rigged model; CPU queue; writes animated_library.glb)",
+      "export": "POST /api/models/{id}/export  JSON {format: 'obj'|'fbx'|'rigfbx'}",
+      "download": "GET /api/models/{id}/files/{name}?download=1",
+      "cancel": "POST /api/models/{id}/cancel",
+      "queue": "One graphics-card job at a time (generate, rig, export share one queue); library animations have their own CPU queue."
+    },
+    "tab_mailbox": {
+      "when": "From an Evani custom tab or any agent without network access to localhost. The server must be running with the project under EMESH_PROJECT_ROOTS (default: the folder above EVANI.Mesh) and the project must have .evani/tabs/emesh/.",
+      "request": "Copy a file into <project>/.evani/tabs/emesh/requests/ named <request id>~<command>~key=value...<ext>",
+      "commands": {
+        "gen": "the file is the picture: r123~gen~q=standard~s=1~t=2048~n=<base64url name>.png  (extra angles first as r123~view~i=2.png ... then add ~v=<count>)",
+        "rig": "r124~rig~j=<model id>.txt",
+        "anim": "r125~anim~j=<model id>~a=30.4.txt   (clip ids '.'-separated; r= to remove)",
+        "exp": "r126~exp~j=<model id>~f=fbx|obj|rigfbx.txt",
+        "cancel": "r127~cancel~j=<model id>.txt",
+        "del": "r128~del~j=<model id>.txt"
+      },
+      "answer": "<project>/.evani/tabs/emesh/status.json (heartbeat, answers by request id, models with progress and file paths); files in <project>/.evani/tabs/emesh/models/<id>/ (files over 6 MB also split into parts)"
+    }
+  },
+  "animation_library": {
+    "where": "<EVANI.Mesh>/library/animations/meshy/  (manifest.json + clips/<id>_<key>.glb; clips are not in git; EMESH_ANIM_LIBRARY moves it)",
+    "clips": 423,
+    "of": "678 two-legged clips in Meshy's library (127 four-legged clips skipped: they need a quadruped rig E.Mesh doesn't make)",
+    "categories": {
+      "Fighting": {
+        "clips": 154,
+        "groups": [
+          "attacking with weapon 38",
+          "punching 38",
+          "transitioning 26",
+          "blocking 18",
+          "casting spell 12",
+          "getting hit 11",
+          "dying 11"
+        ]
+      },
+      "BodyMovements": {
+        "clips": 107,
+        "groups": [
+          "acting 37",
+          "hanging from ledge 19",
+          "climbing 13",
+          "vaulting 10",
+          "falling 10",
+          "stunts 9",
+          "jumping 9"
+        ]
+      },
+      "WalkAndRun": {
+        "clips": 90,
+        "groups": [
+          "walking 53",
+          "running 26",
+          "turning around 8",
+          "swimming 3"
+        ]
+      },
+      "DailyActions": {
+        "clips": 39,
+        "groups": [
+          "idle 21",
+          "interacting 11",
+          "transitioning 5",
+          "looking around 2"
+        ]
+      },
+      "Dancing": {
+        "clips": 33
+      }
+    },
+    "presets_always_added": [
+      "Idle",
+      "Walk",
+      "Wave",
+      "Jump"
+    ],
+    "retarget": "Rig the character first (POST /api/models/{id}/rig), then POST /api/models/{id}/anims {add: [ids]}. Headless Blender copies each bone's rotations (limbs aligned to the dummy's T-pose first), scales hip and root motion by the leg-length ratio, keeps planted feet pinned and above the ground, and turns arms out of a wider torso. About 5-15 s a clip on the CPU. Result: <model>/animated_library.glb (and .fbx on request) = the 4 presets + picked clips; rigged.glb itself is never changed.",
+    "find_a_clip": "GET /api/animlib, or read manifest.json: clips[].action_id, name, category, sub_category, duration, frames, status == 'done'",
+    "works_on": "Characters E.Mesh rigged itself (its 22-bone humanoid skeleton). Not for four-legged animals or birds."
+  },
+  "timing": {
+    "measured_on": "RTX 4060 Ti 8 GB, 64 GB RAM, Windows 11, December 2026, PC busy with other work",
+    "standard": "about 1-6 minutes per model (52-382 s measured; up to 13 minutes when the PC is overloaded)",
+    "high": "about 3.5 minutes (robot) to 40 minutes (detailed pirate ship) per model",
+    "fast": "under a minute or two",
+    "four_pictures": "about 2x the one-picture time",
+    "first_job_extra": "+30-60 s while the 4B model loads; it stays loaded for 10 idle minutes",
+    "rig": "about 10-20 s (CPU and Blender; 15 s measured for a knight and a villager)",
+    "library_clip": "about 5-15 s per clip (CPU; two clips took 5-10 s together)",
+    "peak_vram_mb": {
+      "fast_standard": 3208,
+      "high": 5300
+    },
+    "peak_ram_mb": 25170,
+    "ram_note": "The 3D worker holds about 22-25 GB of system memory while loaded (low-memory mode keeps the 4B model in RAM). On a 64 GB PC that is already half full this goes past 80%: check resource_check first, run one job at a time."
+  },
+  "licences": {
+    "own_use": "All parts allow local personal use.",
+    "commercial_blockers": [
+      "nvdiffrast / nvdiffrec (NVIDIA Source Code License): non-commercial only; a paid service needs NVIDIA's permission or a replacement",
+      "RMBG-2.0 background remover (BRIA, CC BY-NC 4.0): non-commercial only; swap to an MIT remover such as BiRefNet for commercial use",
+      "DINOv3 (Meta, DINOv3 License): read its terms before offering it to customers",
+      "Meshy animation clips: made on the owner's own Meshy account for his own use; check Meshy's terms before shipping them in a product or giving them to customers"
+    ],
+    "permissive": {
+      "TRELLIS.2-4B": "MIT",
+      "TRELLIS-image-large decoder": "MIT",
+      "TRELLIS.2 Windows build": "MIT",
+      "RTMPose-m": "Apache-2.0",
+      "Blender 4.5 LTS": "GPL-3.0 (files it makes are yours)",
+      "three.js": "MIT"
+    },
+    "generated_models": "The models E.Mesh makes are the user's; for products sold to customers, clear the non-commercial parts above first.",
+    "not_used": "Hunyuan3D (its licence excludes the EU, UK and South Korea)"
+  }
+}

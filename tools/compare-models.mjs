@@ -28,9 +28,10 @@ if (!out || !models.length) {
 const VIEWS = {
   '3q': [[0.55, 0.32, 0.77], 1, [0, 0, 0]], side: [[0, 0.12, 1], 1, [0, 0, 0]], front: [[1, 0.15, 0], 1, [0, 0, 0]],
   top: [[0.15, 1, 0.25], 1, [0, 0, 0]], broadside: [[1, 0.15, 0], 1, [0, 0, 0]],
+  back3q: [[-0.55, 0.32, -0.77], 1, [0, 0, 0]], // the side a three-quarter picture can't show
   close: [[1, 0.25, 0.35], 0.4, [0, 0.12, 0.18]], // a close look at the upper middle (rigging, sails, rails)
 }
-const NAMES = { '3q': 'three-quarter', close: 'close-up' }
+const NAMES = { '3q': 'three-quarter', back3q: 'back three-quarter', close: 'close-up' }
 const views = flag('views', '3q,side').split(',')
 const size = Number(flag('size', 560))
 
