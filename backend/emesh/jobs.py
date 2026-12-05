@@ -133,25 +133,27 @@ class JobStore:
 class TaskQueue:
     """One worker thread: generate, rig and export tasks run strictly one at a time."""
 
-    def __init__(self, store: JobStore, tasks: dict[str, TaskFn], cancel_hooks: dict[str, Callable[[], None]] | None = None):
+    def __init__(self, store: JobStore, tasks: dict[str, TaskFn], cancel_hooks: dict[str, Callable[[], None]] | None = None,
+                 name: str = "emesh-gpu-queue"):
         self.store = store
         self.tasks = tasks
         self.cancel_hooks = cancel_hooks or {}
         self.q: queue.Queue = queue.Queue()
         self.current: tuple[str, str] | None = None
         self.cancelled: set[str] = set()
-        self.thread = threading.Thread(target=self._run, name="emesh-gpu-queue", daemon=True)
+        self.waiting_words = "Waiting for the graphics card" if name == "emesh-gpu-queue" else "Waiting"
+        self.thread = threading.Thread(target=self._run, name=name, daemon=True)
         self.thread.start()
         # Tasks that were waiting when E.Mesh last closed are queued again.
         for m in sorted(store.models.values(), key=lambda m: m.created):
-            if m.state == "queued":
+            if m.state == "queued" and m.task in self.tasks:  # each queue takes back only its own kinds
                 self.q.put((m.id, m.task, m.settings.get("_task_opts", {})))
 
     def submit(self, model: Model, task: str, opts: dict | None = None) -> None:
         if task not in self.tasks:
             raise ValueError(f"unknown task {task}")
         model.task, model.state, model.progress = task, "queued", 0.0
-        model.stage, model.error = "Waiting for the graphics card", None
+        model.stage, model.error = self.waiting_words, None
         model.settings["_task_opts"] = opts or {}
         self.cancelled.discard(model.id)
         self.store.save(model)

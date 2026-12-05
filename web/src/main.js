@@ -27,6 +27,15 @@ const S = {
   promptBusy: false,
   stats: null,
   lastState: {},
+  lib: null, // the animation library: { clips, categories, ready, byId }
+  libLoading: false,
+  libOpen: false,
+  libCat: 'all',
+  libQuery: '',
+  libSig: '',
+  wantPlay: null, // the picked clip to play once it is loaded
+  clipKeys: new Map(), // library clip name -> the file version loaded into the viewer
+  syncing: false,
 }
 
 const MAX_PICTURES = 4 // pictures of one object per model, the chosen one included
@@ -84,6 +93,7 @@ const notCharacter = (m) => !!(m && m.has_model && !m.files.rigged &&
 function taskWords(m) {
   if (m.task === 'rig') return 'Rigging'
   if (m.task === 'export') return 'Exporting'
+  if (m.task === 'anim') return 'Adding animations'
   return 'Making the 3D model'
 }
 
@@ -146,10 +156,10 @@ function renderHistory() {
     li.querySelector('.n').title = m.name
     const s = li.querySelector('.s')
     let line = ''
-    if (m.state === 'queued') line = m.queue_position > 1 ? `Waiting (${m.queue_position} in line)` : 'Waiting for the graphics card'
+    if (m.state === 'queued') line = m.queue_position > 1 ? `Waiting (${m.queue_position} in line)` : m.task === 'anim' ? 'Waiting' : 'Waiting for the graphics card'
     else if (m.state === 'running') line = `${m.stage || taskWords(m)}: ${Math.round(m.progress * 100)}%` // the overlay's words
     else if (rigRefused(m)) line = `Ready · ${ago(m.finished || m.created)}`
-    else if (m.state === 'failed') line = m.has_model ? `${m.task === 'rig' ? 'Rigging' : 'Export'} failed` : 'Failed'
+    else if (m.state === 'failed') line = m.has_model ? `${m.task === 'rig' ? 'Rigging' : m.task === 'anim' ? 'Animation' : 'Export'} failed` : 'Failed'
     else if (m.state === 'cancelled') line = m.has_model ? 'Ready' : 'Cancelled'
     else line = `${m.files.rigged ? 'Animated' : 'Ready'}${(m.settings && m.settings.views) > 1 ? ` · ${m.settings.views} pictures` : ''} · ${ago(m.finished || m.created)}`
     s.textContent = line
@@ -267,6 +277,8 @@ async function renderSelected() {
     renderStats(m, null)
   }
   renderActions(m)
+  renderLib()
+  if (m.has_model && !S.loading) syncClips(m)
 }
 
 // What the empty viewer says: the usual hint, or plainly that this job was cancelled or failed.
@@ -323,7 +335,8 @@ function renderActions(m) {
   const busy = active(m)
   for (const b of $$('[data-dl]')) {
     const kind = b.dataset.dl
-    const have = !!(m && m.files[kind])
+    const file = m && m.files[dlKind(m, kind)]
+    const have = !!file
     const making = busy && m.task === 'export' && (m.settings._task_opts || {}).format === EXPORT_OF[kind]
     if (kind === 'glb') {
       b.disabled = !ready
@@ -336,7 +349,8 @@ function renderActions(m) {
       b.disabled = !ready || needsRig || (busy && !have)
       b.textContent = have ? LABEL[kind] : making ? 'Making…' : `Make ${LABEL[kind]}`
     }
-    b.title = have ? `Download ${LABEL[kind]} (${fmtBytes(m.files[kind].size)})` : b.textContent
+    const extra = m && m.files.riglib && (kind === 'rigged' || kind === 'rigfbx') ? `, with ${pickedIds(m).length} library animation${pickedIds(m).length === 1 ? '' : 's'}` : ''
+    b.title = have ? `Download ${LABEL[kind]} (${fmtBytes(file.size)}${extra})` : b.textContent + (extra ? ` (${extra.slice(2)})` : '')
   }
   const rig = $('#rig')
   // Not a standing character (the server's check after making it, or a rigging that said so): grey out, calm note.
@@ -349,7 +363,236 @@ function renderActions(m) {
   const note = $('#rig-note')
   note.hidden = !notChar || busy
   note.title = notChar ? rig.title : ''
-  if (m && m.state === 'failed' && m.has_model && m.error && !rigRefused(m)) msg(`${m.task === 'rig' ? 'Rigging' : 'Export'} failed: ${m.error}`, true)
+  if (m && m.state === 'failed' && m.has_model && m.error && !rigRefused(m)) msg(`${m.task === 'rig' ? 'Rigging' : m.task === 'anim' ? 'Adding the animation' : 'Export'} failed: ${m.error}`, true)
+}
+
+// ------------------------------------------------------------------ animation library
+// Rigged characters can pick clips from the library (Meshy's, downloaded once). A pick is fitted to the selected
+// character on the server (its size, its feet on the ground), shown here and added to its animated downloads.
+const CLIP_RE = /^clip(\d+)$/
+const PRESET_CLIPS = new Set(['Idle', 'Walk', 'Wave', 'Jump'])
+const pickedIds = (m) => (m ? Object.keys(m.files).map((k) => CLIP_RE.exec(k)).filter(Boolean).map((x) => Number(x[1])) : [])
+const libClip = (id) => (S.lib && S.lib.byId.get(id)) || null
+// The name a picked clip has in the viewer and in the animated files (a preset may already be called that).
+function clipLabel(id) {
+  const c = libClip(id)
+  const n = c ? c.name : `Animation ${id}`
+  return PRESET_CLIPS.has(n) ? `${n} (library)` : n
+}
+const animBusy = (m) => !!(m && active(m) && m.task === 'anim')
+
+async function loadLibrary() {
+  if (S.lib || S.libLoading) return
+  S.libLoading = true
+  try {
+    const data = await T.animLibrary()
+    S.lib = { ...data, byId: new Map(data.clips.map((c) => [c.id, c])) }
+  } catch (e) {
+    S.lib = null
+  } finally {
+    S.libLoading = false
+  }
+}
+
+// While the library is open, the 3D picture moves over to the part of the viewer it leaves free.
+function libInset() {
+  if (!viewer) return
+  const lib = $('#lib')
+  viewer.setInsetRight(S.libOpen && !lib.hidden ? lib.getBoundingClientRect().width + 20 : 0)
+}
+
+function openLibrary(on) {
+  S.libOpen = on
+  $('#lib').hidden = !on
+  $('#lib-open').setAttribute('aria-pressed', String(on))
+  libInset()
+  if (on) {
+    loadLibrary().then(() => renderLib(true))
+    setTimeout(() => $('#lib-search').focus(), 0)
+  }
+}
+
+function renderLib(force = false) {
+  const m = selected()
+  const canUse = !!(m && m.files.rigged)
+  $('#lib-open').hidden = !canUse
+  if (!canUse && S.libOpen) openLibrary(false)
+  if (!S.libOpen) return
+  const busy = active(m)
+  const picked = pickedIds(m)
+  // what is being fitted right now
+  const work = $('#lib-work')
+  work.hidden = !animBusy(m)
+  if (animBusy(m)) {
+    $('#lib-work-text').textContent = m.state === 'queued' ? 'Waiting to start…' : `${m.stage || 'Fitting'} · ${Math.round(m.progress * 100)}%`
+    $('#lib-work-text').title = $('#lib-work-text').textContent
+    $('#lib-work-bar').style.width = `${Math.round(m.progress * 100)}%`
+  }
+  const sig = JSON.stringify([m && m.id, S.libQuery, S.libCat, picked, busy, S.lib && S.lib.ready])
+  if (!force && sig === S.libSig) return
+  S.libSig = sig
+  if (!S.lib) {
+    $('#lib-count').textContent = ''
+    $('#lib-cats').replaceChildren()
+    $('#lib-picked').hidden = true
+    $('#lib-list').innerHTML = `<div class="lib-none">${S.libLoading ? 'Loading the library…' : 'The animation library isn’t on this PC yet.'}</div>`
+    return
+  }
+  $('#lib-count').textContent = `${S.lib.ready} animations`
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: text } : {})
+  // category chips
+  const cats = [{ cat: 'all', name: 'All', count: S.lib.ready }, ...S.lib.categories]
+  $('#lib-cats').replaceChildren(...cats.map((c) => {
+    const b = el('button', `chip${S.libCat === c.cat ? ' on' : ''}`, c.name)
+    b.setAttribute('role', 'tab')
+    b.setAttribute('aria-selected', String(S.libCat === c.cat))
+    b.title = `${c.name}: ${c.count}`
+    b.addEventListener('click', () => { S.libCat = c.cat; renderLib() })
+    return b
+  }))
+  // picked for this character
+  const pk = $('#lib-picked')
+  pk.hidden = !picked.length
+  pk.replaceChildren(el('span', '', `In the downloads (${picked.length}):`), ...picked.map((id) => {
+    const t = el('span', 'tag')
+    const n = el('span', '', clipLabel(id))
+    n.title = `Play ${clipLabel(id)}`
+    n.style.cursor = 'pointer'
+    n.addEventListener('click', () => playClip(clipLabel(id)))
+    const x = el('button', 'x', '×')
+    x.title = `Take ${clipLabel(id)} out of the downloads`
+    x.setAttribute('aria-label', x.title)
+    x.disabled = busy
+    x.addEventListener('click', () => unpick(id))
+    t.append(n, x)
+    return t
+  }))
+  // the list, grouped by category
+  const q = S.libQuery.trim().toLowerCase()
+  const words = q.split(/\s+/).filter(Boolean)
+  const shown = S.lib.clips.filter((c) => (S.libCat === 'all' || c.cat === S.libCat) &&
+    words.every((w) => `${c.name} ${c.group} ${c.catName}`.toLowerCase().includes(w)))
+  const frag = document.createDocumentFragment()
+  let last = null
+  for (const c of shown) {
+    if (c.cat !== last) {
+      last = c.cat
+      frag.append(el('div', 'lib-cat', c.catName))
+    }
+    const on = picked.includes(c.id)
+    const b = el('button', `lib-item${on ? ' on' : ''}`)
+    b.setAttribute('role', 'listitem')
+    const n = el('span', 'n', c.name)
+    const g = el('span', 'g', c.group)
+    const d = el('span', 'd', on ? '✓ added' : c.dur ? `${c.dur < 10 ? c.dur.toFixed(1) : Math.round(c.dur)} s` : '')
+    b.append(n, d, g)
+    b.title = on ? `${c.name}: in the downloads; click to play it` : `${c.name} (${c.group}): fit it to this character and add it`
+    b.disabled = busy && !on
+    b.addEventListener('click', () => pick(c.id))
+    frag.append(b)
+  }
+  if (!shown.length) frag.append(el('div', 'lib-none', 'No animation matches that.'))
+  $('#lib-list').replaceChildren(frag)
+}
+
+async function pick(id) {
+  const m = selected()
+  if (!m) return
+  if (pickedIds(m).includes(id)) {
+    playClip(clipLabel(id))
+    return
+  }
+  try {
+    S.wantPlay = clipLabel(id)
+    if (S.viewKind !== 'rigged') { // the clip plays on the animated model
+      S.viewKind = 'rigged'
+      S.loadedKey = null
+    }
+    await T.anims(m, [id], [])
+    msg(`Fitting ${libClip(id) ? libClip(id).name : 'the animation'} to this character; it plays here when it is ready.`)
+    refresh()
+  } catch (e) {
+    msg(e.message, true)
+  }
+}
+
+async function unpick(id) {
+  const m = selected()
+  if (!m) return
+  try {
+    await T.anims(m, [], [id])
+    msg(`${clipLabel(id)} is taken out of the animated downloads.`)
+    refresh()
+  } catch (e) {
+    msg(e.message, true)
+  }
+}
+
+function playClip(name) {
+  if (!viewer.clips.some((c) => c.name === name)) return
+  $('#clip').value = name
+  viewer.play(name)
+  if (S.paused) {
+    S.paused = false
+    viewer.pause(false)
+    $('#play').textContent = 'Pause'
+  }
+}
+
+// Picked clips are loaded into the viewer (small files, the model stays as it is) and dropped when taken out.
+async function syncClips(m) {
+  if (!m || !viewer.root || S.syncing || S.loadedKey == null || !S.loadedKey.startsWith(`${m.id}:rigged:`)) return
+  S.syncing = true
+  try {
+    if (!S.lib) await loadLibrary()
+    const want = new Map(pickedIds(m).map((id) => [clipLabel(id), `clip${id}`]))
+    let changed = false
+    for (const name of Array.from(viewer.libraryClips)) {
+      if (!want.has(name)) {
+        viewer.removeClip(name)
+        changed = true
+      }
+    }
+    for (const [name, kind] of want) {
+      const key = `${m.id}:${kind}:${m.files[kind].size}`
+      if (viewer.libraryClips.has(name) && S.clipKeys.get(name) === key) continue
+      const buf = await T.loadFile(m, kind)
+      if (selected() !== m && (!selected() || selected().id !== m.id)) return
+      await viewer.addClip(buf, name)
+      S.clipKeys.set(name, key)
+      changed = true
+    }
+    if (changed) {
+      const clip = $('#clip')
+      const keep = clip.value
+      clip.replaceChildren(...viewer.clips.map((c) => new Option(c.name, c.name)))
+      const show = viewer.clips.length > 0
+      clip.hidden = !show
+      $('#play').hidden = !show
+      $('#bones').hidden = !show
+      if (S.wantPlay && viewer.clips.some((c) => c.name === S.wantPlay)) {
+        playClip(S.wantPlay)
+        S.wantPlay = null
+      } else if (viewer.clips.some((c) => c.name === keep)) {
+        clip.value = keep
+      } else if (viewer.clips.length) {
+        playClip(viewer.clips[0].name)
+      }
+    }
+  } catch (e) {
+    msg(`Could not show the animation: ${e.message}`, true)
+  } finally {
+    S.syncing = false
+  }
+}
+
+// The animated downloads include the picked library clips when there are any (files made for them).
+function dlKind(m, kind) {
+  if (m && m.files.riglib) {
+    if (kind === 'rigged') return 'riglib'
+    if (kind === 'rigfbx') return 'riglibfbx'
+  }
+  return kind
 }
 
 // ------------------------------------------------------------------ input
@@ -719,6 +962,11 @@ function wire() {
     S.loadedKey = null
     renderSelected()
   }))
+  $('#lib-open').addEventListener('click', () => openLibrary(!S.libOpen))
+  new ResizeObserver(libInset).observe($('#lib'))
+  $('#lib-close').addEventListener('click', () => openLibrary(false))
+  $('#lib-search').addEventListener('input', () => { S.libQuery = $('#lib-search').value; renderLib() })
+  $('#lib').addEventListener('keydown', (e) => { if (e.key === 'Escape') openLibrary(false) })
   $('#rig').addEventListener('click', async () => {
     const m = selected()
     if (!m) return
@@ -736,9 +984,10 @@ function wire() {
       const m = selected()
       if (!m) return
       const kind = b.dataset.dl
-      if (m.files[kind]) {
+      const k = dlKind(m, kind)
+      if (m.files[k]) {
         try {
-          await T.download(m, kind, `${slug(m.name)}-${FILE_NAMES[kind]}`)
+          await T.download(m, k, `${slug(m.name)}-${FILE_NAMES[kind]}`)
         } catch (e) {
           msg(e.message, true)
         }

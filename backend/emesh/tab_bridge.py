@@ -6,7 +6,8 @@ the open project's files and copy a project file into their own folder, .evani/t
   tab -> server   The tab copies a picture (or, for commands, any file of the model) into
                   <project>/.evani/tabs/emesh/requests/ under a name that carries the request:
                       <request id>~<command>~key=value~key=value.<ext>
-                  commands: gen (the file is the picture), rig, exp, cancel, del, hello
+                  commands: gen (the file is the picture), rig, exp, cancel, del, hello,
+                  anim (j=<model>, a=<library clip ids, '.'-separated>, r=<ids to take out>)
                   Several pictures of one object: the tab first copies each extra picture as
                       <request id>~view~i=<2..4>.<ext>
                   then the gen request with ~v=<how many extra>; the server waits for them, then moves
@@ -101,9 +102,13 @@ def split_parts(path: Path) -> list[str]:
 
 
 class TabBridge:
-    def __init__(self, store: JobStore, tasks: TaskQueue, roots: list[Path], server_info, interval: float = 1.0):
+    def __init__(self, store: JobStore, tasks: TaskQueue, roots: list[Path], server_info, interval: float = 1.0,
+                 anim_queue: TaskQueue | None = None, library=None):
         self.store = store
         self.tasks = tasks
+        self.anim_queue = anim_queue      # library animations are fitted on this queue (the CPU one)
+        self.library = library            # callable -> the animation library list (animlib.json in the tab)
+        self.library_written: dict[str, tuple] = {}
         self.roots = [Path(r) for r in roots]
         self.server_info = server_info      # callable -> dict
         self.interval = interval
@@ -272,8 +277,22 @@ class TabBridge:
                 return {"ok": False, "error": "Unknown format."}
             self.tasks.submit(m, "export", {"format": fmt})
             return {"ok": True, "model": m.id}
+        if cmd == "anim":
+            if "rigged" not in m.files:
+                return {"ok": False, "error": "Rig the model first."}
+            if m.state in ("queued", "running"):
+                return {"ok": False, "error": "This model is busy; try again when it is done."}
+            if self.anim_queue is None:
+                return {"ok": False, "error": "The animation library is not available."}
+            ids = lambda v: [int(x) for x in v.split(".") if x.isdigit()][:20]
+            add, remove = ids(p.get("a", "")), ids(p.get("r", ""))
+            if not add and not remove:
+                return {"ok": False, "error": "Pick an animation."}
+            self.anim_queue.submit(m, "anim", {"add": add, "remove": remove})
+            return {"ok": True, "model": m.id}
         if cmd == "cancel":
-            return {"ok": self.tasks.cancel(m.id), "model": m.id}
+            q = self.anim_queue if self.anim_queue and m.task in self.anim_queue.tasks else self.tasks
+            return {"ok": q.cancel(m.id), "model": m.id}
         if cmd == "del":
             ok = self.store.delete(m.id)
             with self.lock:
@@ -303,7 +322,7 @@ class TabBridge:
             files[kind] = {"name": name, "path": rel, "size": path.stat().st_size,
                            "parts": [f"{folder}/{x}" for x in parts]}
         d["files"] = files
-        d["queue_position"] = self.tasks.position(m.id)
+        d["queue_position"] = self.tasks.position(m.id) or (self.anim_queue.position(m.id) if self.anim_queue else 0)
         return d
 
     def write_status(self, key: str, project: Path) -> None:
@@ -315,6 +334,7 @@ class TabBridge:
                 ignore.write_text("# E.Mesh tab files: generated models, never for git\n*\n", encoding="utf-8")
         except OSError:
             return
+        self.write_library(key, tab)
         models = [self.model_entry(m, project) for m in self.store.list() if _inside(m.path, project)]
         with self.lock:
             answers = dict(self.answers.get(key, {}))
@@ -330,6 +350,26 @@ class TabBridge:
             _replace(tmp, tab / "status.json")
         except OSError:
             pass
+
+    def write_library(self, key: str, tab: Path) -> None:
+        """The animation library's list for the tab (animlib.json), written again only when it changed."""
+        if not self.library:
+            return
+        try:
+            lib = self.library()
+            stamp = (lib.get("ready"), lib.get("total"), len(json.dumps(lib)))
+            if self.library_written.get(key) == stamp and (tab / "animlib.json").exists():
+                return
+            _write_json(tab / "animlib.json", lib)
+            self.library_written[key] = stamp
+        except (OSError, ValueError):
+            pass
+
+
+def _write_json(path: Path, data) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    _replace(tmp, path)
 
 
 def _key(p: Path) -> str:

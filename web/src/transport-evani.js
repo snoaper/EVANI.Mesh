@@ -210,6 +210,17 @@ export class EvaniTransport {
     return this.answer(id)
   }
 
+  // The animation library's list (the server writes it beside status.json when it changes).
+  async animLibrary() {
+    const r = await window.evani.files.read(`${TAB}/animlib.json`, 'text')
+    return JSON.parse(r.text)
+  }
+
+  // Fit library clips to the model and add them to its animated downloads (add), or take them out (remove).
+  anims(model, add = [], remove = []) {
+    return this.modelCommand('anim', model, { ...(add.length ? { a: add.join('.') } : {}), ...(remove.length ? { r: remove.join('.') } : {}) })
+  }
+
   rig(model, preset) { return this.modelCommand('rig', model, { a: preset }) }
   exportFormat(model, format) { return this.modelCommand('exp', model, { f: format }) }
   cancel(model) { return this.modelCommand('cancel', model, {}) }

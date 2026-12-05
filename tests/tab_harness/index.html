@@ -110,12 +110,25 @@
         <select id="clip" aria-label="Animation"></select>
         <button class="chip" id="play">Pause</button>
         <button class="chip" id="bones" aria-pressed="false">Bones</button>
+        <button class="chip lib-open" id="lib-open" aria-pressed="false" aria-controls="lib" title="Pick more animations for this character">Library</button>
         <div class="seg small" id="which">
           <button class="seg-btn" data-w="glb">Still</button>
           <button class="seg-btn on" data-w="rigged">Animated</button>
         </div>
       </div>
       <div class="stats" id="stats"></div>
+      <section class="lib" id="lib" aria-label="Animation library" hidden>
+        <div class="lib-head">
+          <h2>Animation library <span class="lib-count" id="lib-count"></span></h2>
+          <button class="x lib-close" id="lib-close" title="Close" aria-label="Close the library">&times;</button>
+        </div>
+        <p class="lib-hint" id="lib-hint">Pick an animation: it is fitted to this character’s size, plays here and is added to the Animated GLB and FBX downloads.</p>
+        <input type="search" id="lib-search" placeholder="Search: walk, punch, jump…" aria-label="Search animations" autocomplete="off">
+        <div class="lib-cats" id="lib-cats" role="tablist" aria-label="Categories"></div>
+        <div class="lib-work" id="lib-work" hidden><span id="lib-work-text">Fitting…</span><div class="bar"><div class="bar-fill" id="lib-work-bar"></div></div></div>
+        <div class="lib-picked" id="lib-picked" hidden></div>
+        <div class="lib-list" id="lib-list" role="list"></div>
+      </section>
     </div>
     <div class="actions" id="actions">
       <div class="act-group">

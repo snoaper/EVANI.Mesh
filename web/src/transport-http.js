@@ -73,6 +73,8 @@ export class HttpTransport {
     return json(await fetch(this.base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }))
   }
 
+  async animLibrary() { return json(await fetch(this.base + '/api/animlib', { cache: 'no-store' })) }
+  anims(model, add = [], remove = []) { return this.post(`/api/models/${model.id}/anims`, { add, remove }) }
   rig(model, preset) { return this.post(`/api/models/${model.id}/rig`, { preset }) }
   exportFormat(model, format) { return this.post(`/api/models/${model.id}/export`, { format }) }
   cancel(model) { return this.post(`/api/models/${model.id}/cancel`) }

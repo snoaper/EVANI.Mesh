@@ -11,6 +11,8 @@ Every folder can be moved with one environment variable (or the same key in emes
   EMESH_BLENDER       blender.exe used for rigging, animation and FBX (default: <repo>/vendor/blender)
   EMESH_COLOUR_MATCH  0 to keep each texture exactly as the model baked it (default 1: the picture is painted
                       onto the parts of the model it shows, with its glow; see projection.py)
+  EMESH_ANIM_LIBRARY  the animation library rigged characters can pick clips from (manifest.json and clips/;
+                      default: <repo>/library/animations/meshy)
 """
 from __future__ import annotations
 
@@ -65,6 +67,7 @@ class Settings:
     quality_default: str = "standard"
     machine: dict = field(default_factory=dict)
     colour_match: bool = True
+    anim_library: Path = REPO / "library" / "animations" / "meshy"
 
     @property
     def trellis_dir(self) -> Path:
@@ -105,6 +108,7 @@ def load() -> Settings:
         quality_default=str(local.get("quality_default", "standard")),
         machine=local.get("machine", {}),
         colour_match=str(_setting("EMESH_COLOUR_MATCH", "colour_match", "1")).strip().lower() not in ("0", "false", "no", "off"),
+        anim_library=Path(_setting("EMESH_ANIM_LIBRARY", "anim_library", REPO / "library" / "animations" / "meshy")).resolve(),
     )
 
 

@@ -179,6 +179,29 @@ what it shows.
   add angles when an important side is hidden in it.
 - The picture projection (colour touch-up) uses the main picture only.
 
+### Animation library (rigged characters)
+
+A rigged character can pick more animations from the **Library** button under the viewer: a searchable list of the
+clips downloaded from Meshy's animation library (`library/animations/meshy/`, see its README; kept out of git, 423 of
+Meshy's 678 two-legged clips so far), grouped as walk and run, fighting, jumps and climbing, everyday, dancing.
+Picking one fits it to the selected character in headless Blender (`backend/emesh/blender/retarget.py`, about
+5-15 s a clip on the CPU, on its own queue so it never waits behind a model being made):
+
+- Each bone copies the clip's rotations, not its positions. Arms and legs first line their rest direction up with the
+  library dummy's T-pose, so an arm hanging down in the clip hangs down on an A-posed character too.
+- Hip and root motion are scaled by the ratio of the two characters' leg lengths. Each ankle follows the clip's ankle
+  path, scaled the same way, through a two-bone leg solve. While the clip's foot is planted, the character's foot is
+  pinned where it landed, and no foot goes under the ground.
+- Where an elbow or hand would pass through a wider torso than the dummy's, the arm is turned out just enough.
+- Fitted clips are cached per model in `<model>/anims/` (made again only after *Rig again*). The picked ones are merged
+  with the model's 4 preset clips into a **new** file, `animated_library.glb` (and `animated_library.fbx` on request),
+  which the *Animated GLB* and *Animated FBX* buttons then download. `rigged.glb` itself is never changed.
+  A clip made for another skeleton is refused rather than played wrong.
+
+`node tests/anim_library_api.mjs <server> <model ids> <clip ids>` fits clips through the API and checks each one
+(ankle drop, pinned-foot slide). `tools/anim_sheet.py` (Blender, Workbench) draws an animation sheet of a model's clips
+for checking by eye, and `tools/shoot-library.mjs` checks the drawer on the page at 1280, 700 and 2560 px wide.
+
 ### How the Evani tab reaches the server
 
 Evani.App's custom tabs run sandboxed and **may not connect to a server on this computer**: localhost is refused

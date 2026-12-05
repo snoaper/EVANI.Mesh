@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, config, export, gpu, hardware
+from . import __version__, anim_library, config, export, gpu, hardware
 from .engines import make as make_engine
 from .jobs import JobStore, Model, TaskQueue
 from .tab_bridge import IMAGE_EXT, TabBridge
@@ -30,6 +30,11 @@ MAX_UPLOAD = 25 * 1024 * 1024
 
 class RigRequest(BaseModel):
     preset: str = "humanoid"
+
+
+class AnimRequest(BaseModel):
+    add: list[int] = []      # library clips to fit to this model and add to its animated downloads
+    remove: list[int] = []   # picked clips to take out of them again
 
 
 class ExportRequest(BaseModel):
@@ -55,7 +60,11 @@ class App:
             "rig": self.task_rig,
             "export": self.task_export,
         }, cancel_hooks={"generate": self.engine.cancel})
-        self.bridge = TabBridge(self.store, self.queue, settings.project_roots, self.info)
+        # Library animations are fitted in Blender on the CPU: their own queue, so a pick never waits
+        # behind a model being made on the graphics card.
+        self.cpu_queue = TaskQueue(self.store, {"anim": self.task_anim}, name="emesh-cpu-queue")
+        self.bridge = TabBridge(self.store, self.queue, settings.project_roots, self.info,
+                                anim_queue=self.cpu_queue, library=lambda: anim_library.library(settings))
         self._gpu_cache = (0.0, {})
         self._hardware: dict | None = None
 
@@ -88,6 +97,7 @@ class App:
             "vram_free_mb": card["vram_free_mb"] if card else None,
             "blender": self.settings.blender.exists(),
             "busy": self.queue.busy(),
+            "anim_library": anim_library.library(self.settings)["ready"],
             "queued": self.queue.q.qsize(),
             "quality_default": self.settings.quality_default,
             "hardware": self.hardware(),
@@ -150,6 +160,10 @@ class App:
         m.result["character"] = {"standing": True, "reason": None}
         return result
 
+    def task_anim(self, m: Model, opts: dict, progress) -> dict:
+        return anim_library.add_clips(self.settings, m, [int(x) for x in opts.get("add", [])],
+                                      [int(x) for x in opts.get("remove", [])], progress)
+
     def check_character(self, m: Model) -> None:
         """Is the model a standing character? Saved as result.character, so the page can grey out
         "Rig and animate" for things rigging would refuse (a crate, a plate of food). On the CPU, about 10-20 s.
@@ -183,6 +197,11 @@ class App:
             progress(0.2, "Writing FBX in Blender")
             out = export.glb_to_fbx(self.settings.blender, m.path / m.files["glb"], m.path / "model.fbx", log)
             m.files["fbx"] = out.name
+        elif fmt == "rigfbx" and "riglib" in m.files:
+            # with library animations picked: the FBX of the animated GLB that holds them (a new file)
+            progress(0.2, "Writing the animated FBX with its library animations in Blender")
+            out = export.glb_to_fbx(self.settings.blender, m.path / m.files["riglib"], m.path / anim_library.LIB_FBX, log)
+            m.files["riglibfbx"] = out.name
         elif fmt == "rigfbx":
             if "rigged" not in m.files:
                 raise RuntimeError("Rig the model first.")
@@ -198,7 +217,7 @@ class App:
         d = m.public()
         d["urls"] = {k: f"/api/models/{m.id}/files/{v}" for k, v in m.files.items() if (m.path / v).exists()}
         d["sizes"] = {k: (m.path / v).stat().st_size for k, v in m.files.items() if (m.path / v).exists()}
-        d["queue_position"] = self.queue.position(m.id)
+        d["queue_position"] = self.queue.position(m.id) or self.cpu_queue.position(m.id)
         return d
 
     def model_or_404(self, mid: str) -> Model:
@@ -311,6 +330,25 @@ def create_app(settings: config.Settings | None = None, engine: str | None = Non
         state.queue.submit(m, "rig", {"preset": req.preset})
         return state.public(m)
 
+    @api.get("/api/animlib")
+    def animlib():
+        return anim_library.library(settings)
+
+    @api.post("/api/models/{mid}/anims")
+    def anims(mid: str, req: AnimRequest):
+        m = state.model_or_404(mid)
+        if "rigged" not in m.files:
+            raise HTTPException(400, "Rig the model first.")
+        if m.state in ("queued", "running"):
+            raise HTTPException(409, "This model is busy.")
+        if not req.add and not req.remove:
+            raise HTTPException(400, "Pick an animation.")
+        for aid in req.add:
+            if not anim_library.find_clip(settings, aid):
+                raise HTTPException(404, "That animation is not in the library.")
+        state.cpu_queue.submit(m, "anim", {"add": req.add[:20], "remove": req.remove})
+        return state.public(m)
+
     @api.post("/api/models/{mid}/export")
     def export_model(mid: str, req: ExportRequest):
         m = state.model_or_404(mid)
@@ -325,7 +363,9 @@ def create_app(settings: config.Settings | None = None, engine: str | None = Non
 
     @api.post("/api/models/{mid}/cancel")
     def cancel(mid: str):
-        return {"ok": state.queue.cancel(state.model_or_404(mid).id)}
+        m = state.model_or_404(mid)
+        q = state.cpu_queue if m.task in state.cpu_queue.tasks else state.queue
+        return {"ok": q.cancel(m.id)}
 
     @api.delete("/api/models/{mid}")
     def delete(mid: str):
@@ -333,7 +373,7 @@ def create_app(settings: config.Settings | None = None, engine: str | None = Non
             raise HTTPException(409, "It is still being made.")
         return {"ok": True}
 
-    @api.get("/api/models/{mid}/files/{name}")
+    @api.get("/api/models/{mid}/files/{name:path}")  # :path: fitted library clips sit in anims/
     def model_file(mid: str, name: str, download: int = 0):
         m = state.model_or_404(mid)
         if name not in m.files.values():

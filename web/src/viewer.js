@@ -13,6 +13,7 @@ export class Viewer {
     this.root = null
     this.mixer = null
     this.clips = []
+    this.libraryClips = new Set() // names of clips added from the animation library
     this.action = null
     this.skeletonHelper = null
     this.timer = new THREE.Timer()
@@ -82,13 +83,55 @@ export class Viewer {
     const h = Math.max(1, this.container.clientHeight)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
+    // A panel over the right side (the animation library): the picture moves left by half its width, so the
+    // model stays in the middle of the part still showing. Not when the panel covers nearly all of it.
+    const inset = this.insetRight > 0 && this.insetRight < w * 0.7 ? this.insetRight : 0
+    if (inset) this.camera.setViewOffset(w, h, inset / 2, 0, w, h)
+    else this.camera.clearViewOffset()
     this.camera.updateProjectionMatrix()
+  }
+
+  // Clips that travel (a run, a jump forward, a dance across the floor) would leave the picture: the camera
+  // follows the hips sideways (not up and down), and the floor grid stays put, so the travel still shows.
+  _follow() {
+    if (!this.root) return
+    if (this.hips === undefined) {
+      this.hips = null
+      this.root.traverse((o) => { if (!this.hips && o.isBone && /hips/i.test(o.name)) this.hips = o })
+    }
+    if (!this.hips) return
+    const p = this.hips.getWorldPosition(this._hipsNow || (this._hipsNow = new THREE.Vector3()))
+    if (this._hipsLast) {
+      const dx = p.x - this._hipsLast.x
+      const dz = p.z - this._hipsLast.z
+      if (Math.abs(dx) + Math.abs(dz) > 1e-6 && Math.abs(dx) + Math.abs(dz) < 0.5) {
+        this.camera.position.x += dx
+        this.camera.position.z += dz
+        this.controls.target.x += dx
+        this.controls.target.z += dz
+        this.key.position.x += dx
+        this.key.position.z += dz
+        this.key.target.position.set(this.controls.target.x, 0, this.controls.target.z)
+        this.key.target.updateMatrixWorld()
+      }
+      this._hipsLast.copy(p)
+    } else {
+      this._hipsLast = p.clone()
+    }
+  }
+
+  setInsetRight(px) {
+    this.insetRight = Math.max(0, px || 0)
+    this._resize()
   }
 
   _frame() {
     this.timer.update()
     const dt = Math.min(this.timer.getDelta(), 0.1)
-    if (this.mixer) this.mixer.update(dt)
+    if (this.mixer) {
+      this.mixer.update(dt)
+      this._follow()
+    }
     if (this.autoRotate && this.root) this.root.rotation.y += dt * 0.5
     this.controls.update()
     this.renderer.render(this.scene, this.camera)
@@ -112,7 +155,10 @@ export class Viewer {
     this.root = null
     this.mixer = null
     this.clips = []
+    this.libraryClips = new Set()
     this.action = null
+    this.hips = undefined // found again on the next model (see _follow)
+    this._hipsLast = null
   }
 
   async loadArrayBuffer(buffer) {
@@ -176,6 +222,41 @@ export class Viewer {
     const stats = { triangles: Math.round(tris), vertices: verts, textured, clips: this.clips.map((c) => c.name), size }
     this.onStats(stats)
     return stats
+  }
+
+  // A library animation fitted to this model (a GLB holding only its skeleton and one clip): its tracks name the
+  // model's own bones, so the clip plays on the model already shown. Returns the clip's name in the list.
+  async addClip(buffer, name) {
+    if (!this.root) throw new Error('No model is shown')
+    const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(buffer, '', resolve, reject))
+    const clip = (gltf.animations || [])[0]
+    if (!clip) throw new Error('That file holds no animation')
+    clip.name = name || clip.name
+    this.removeClip(clip.name)
+    this.clips.push(clip)
+    this.libraryClips.add(clip.name)
+    if (!this.mixer) {
+      const model = this.root.children[0]
+      this.mixer = new THREE.AnimationMixer(model)
+      this.skeletonHelper = new THREE.SkeletonHelper(model)
+      this.skeletonHelper.visible = false
+      this.scene.add(this.skeletonHelper)
+    }
+    return clip.name
+  }
+
+  removeClip(name) {
+    const i = this.clips.findIndex((c) => c.name === name && this.libraryClips.has(name))
+    if (i < 0) return
+    const clip = this.clips[i]
+    if (this.mixer) {
+      const action = this.mixer.existingAction(clip)
+      if (action) action.stop()
+      if (this.action === action) this.action = null
+      this.mixer.uncacheClip(clip)
+    }
+    this.clips.splice(i, 1)
+    this.libraryClips.delete(name)
   }
 
   frame() {
