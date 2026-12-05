@@ -1,0 +1,8 @@
+target*/
+generated/
+*.bin
+*.wasm
+*.vmesh
+*.imesh
+*.glb
+__pycache__/

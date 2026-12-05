@@ -1,0 +1,9 @@
+[package]
+name = "meshy2wasm"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bytemuck = { version = "1.16", features = ["derive"] }
+gltf = "1.4"
+meshopt = "0.7"

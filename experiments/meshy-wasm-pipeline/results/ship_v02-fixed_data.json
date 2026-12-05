@@ -1,0 +1,101 @@
+{
+ "model": "ship.glb",
+ "version": "v02",
+ "meshes": [
+  {
+   "mesh": 0,
+   "prim": 0,
+   "orig_vertices": 406501,
+   "orig_triangles": 494998,
+   "orig_has_tangents": false,
+   "orig_attributes": [
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0"
+   ],
+   "lods": [
+    {
+     "lod": "full",
+     "vertices": 406501,
+     "triangles": 494998,
+     "index_max_ok": true,
+     "zero_vertices": 0,
+     "triangles_identical_to_original": 494998,
+     "triangles_missing_vs_original": 0,
+     "triangles_extra_vs_original": 0,
+     "tangent_len_min_max": [
+      0.9999998211860657,
+      1.0000001192092896
+     ],
+     "vertex_count_ratio_vs_original": 1.0
+    },
+    {
+     "lod": "near",
+     "vertices": 124550,
+     "triangles": 98994,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    },
+    {
+     "lod": "mid",
+     "vertices": 97481,
+     "triangles": 71656,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    },
+    {
+     "lod": "far",
+     "vertices": 97436,
+     "triangles": 71616,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "image": 0,
+   "mime": "image/png",
+   "bytes": 25670216,
+   "sha256_glb": "2f79829940c72aa962475d666ffc72680cab3aed16bac88f88f8fe581177123d",
+   "wasm_identical": true,
+   "file_identical": true
+  },
+  {
+   "image": 1,
+   "mime": "image/png",
+   "bytes": 16724132,
+   "sha256_glb": "894ba72c0bf6d818d9840d9e14f60f3be9abff8805ee1fed1c0ca4875a379b0a",
+   "wasm_identical": true,
+   "file_identical": true
+  }
+ ],
+ "materials": [
+  {
+   "material": 0,
+   "name": null,
+   "identical": true,
+   "diffs": {},
+   "extensions_dropped": [],
+   "texture_transforms_dropped": []
+  }
+ ],
+ "samplers_in_glb": [],
+ "nodes": {
+  "count_orig": 2,
+  "count_gen": 2,
+  "trs_mismatch": [],
+  "hierarchy_mismatch": []
+ },
+ "skins": [],
+ "animations": [],
+ "poses_vs_spec": [
+  {
+   "clip": 99,
+   "t": 0,
+   "max_world_matrix_err": 0.0,
+   "max_joint_matrix_err": null
+  }
+ ]
+}

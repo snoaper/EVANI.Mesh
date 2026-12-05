@@ -1,0 +1,211 @@
+{
+ "model": "robot_drift.glb",
+ "version": "v1",
+ "meshes": [
+  {
+   "mesh": 0,
+   "prim": 0,
+   "orig_vertices": 160475,
+   "orig_triangles": 198067,
+   "orig_has_tangents": false,
+   "orig_attributes": [
+    "JOINTS_0",
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "WEIGHTS_0"
+   ],
+   "lods": [
+    {
+     "lod": "full",
+     "vertices": 594169,
+     "triangles": 198067,
+     "index_max_ok": true,
+     "zero_vertices": 0,
+     "triangles_identical_to_original": 198067,
+     "triangles_missing_vs_original": 0,
+     "triangles_extra_vs_original": 0,
+     "tangent_len_min_max": [
+      0.9999998211860657,
+      1.0000001192092896
+     ],
+     "vertex_count_ratio_vs_original": 3.703
+    },
+    {
+     "lod": "near",
+     "vertices": 594169,
+     "triangles": 198067,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    },
+    {
+     "lod": "mid",
+     "vertices": 594169,
+     "triangles": 198067,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    },
+    {
+     "lod": "far",
+     "vertices": 594169,
+     "triangles": 198067,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "image": 0,
+   "mime": "image/png",
+   "bytes": 3482800,
+   "sha256_glb": "e3eea5b80da77ed2ec03e3235f96b2b4d4cb3f040cf99e71b04b16ca66ba7313",
+   "wasm_identical": true,
+   "file_identical": true
+  },
+  {
+   "image": 1,
+   "mime": "image/png",
+   "bytes": 3516876,
+   "sha256_glb": "5e40aa1a90d91205e23372aafb9c65ecc64dbb4a0c7ce33175083d409ad20fc3",
+   "wasm_identical": true,
+   "file_identical": true
+  },
+  {
+   "image": 2,
+   "mime": "image/png",
+   "bytes": 25177,
+   "sha256_glb": "9110a7b46cbb7e27bd15bda74e021ae6f9e4bba7765843311037de996d448fe8",
+   "wasm_identical": true,
+   "file_identical": true
+  }
+ ],
+ "materials": [
+  {
+   "material": 0,
+   "name": "Material_0",
+   "identical": true,
+   "diffs": {},
+   "extensions_dropped": [],
+   "texture_transforms_dropped": []
+  }
+ ],
+ "samplers_in_glb": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "nodes": {
+  "count_orig": 24,
+  "count_gen": 24,
+  "trs_mismatch": [],
+  "hierarchy_mismatch": []
+ },
+ "skins": [
+  {
+   "skin": 0,
+   "joints_identical": true,
+   "ibm_identical": true,
+   "skeleton_root_field": null
+  }
+ ],
+ "animations": [
+  {
+   "clip": "Idle",
+   "channels_orig": 66,
+   "channels_gen": 66,
+   "timestamps_identical": 66,
+   "values_identical": 66,
+   "channels_with_diffs": [],
+   "channel_end_times": [
+    3.03333
+   ]
+  },
+  {
+   "clip": "Jump",
+   "channels_orig": 66,
+   "channels_gen": 66,
+   "timestamps_identical": 66,
+   "values_identical": 66,
+   "channels_with_diffs": [],
+   "channel_end_times": [
+    1.43333
+   ]
+  },
+  {
+   "clip": "Walk",
+   "channels_orig": 66,
+   "channels_gen": 66,
+   "timestamps_identical": 66,
+   "values_identical": 66,
+   "channels_with_diffs": [],
+   "channel_end_times": [
+    0.5,
+    1.1
+   ]
+  },
+  {
+   "clip": "Wave",
+   "channels_orig": 66,
+   "channels_gen": 66,
+   "timestamps_identical": 66,
+   "values_identical": 66,
+   "channels_with_diffs": [],
+   "channel_end_times": [
+    2.03333
+   ]
+  }
+ ],
+ "poses_vs_spec": [
+  {
+   "clip": 2,
+   "t": 0.3,
+   "max_world_matrix_err": 5.941524803265708e-07,
+   "max_joint_matrix_err": 5.941516251217749e-07
+  },
+  {
+   "clip": 2,
+   "t": 0.5,
+   "max_world_matrix_err": 0.15108730477786092,
+   "max_joint_matrix_err": 0.14673617522865193
+  },
+  {
+   "clip": 2,
+   "t": 0.7,
+   "max_world_matrix_err": 0.17185879829743722,
+   "max_joint_matrix_err": 0.1706916936183079
+  },
+  {
+   "clip": 2,
+   "t": 0.9,
+   "max_world_matrix_err": 0.17446384428180328,
+   "max_joint_matrix_err": 0.17193284928441988
+  },
+  {
+   "clip": 2,
+   "t": 1.05,
+   "max_world_matrix_err": 0.11237872979326273,
+   "max_joint_matrix_err": 0.10896612285405194
+  },
+  {
+   "clip": 2,
+   "t": 1.2,
+   "max_world_matrix_err": 0.17436904912934156,
+   "max_joint_matrix_err": 0.17146971055294824
+  },
+  {
+   "clip": 2,
+   "t": 1.7,
+   "max_world_matrix_err": 0.17331926853151125,
+   "max_joint_matrix_err": 0.1706917766455402
+  },
+  {
+   "clip": 2,
+   "t": 2.5,
+   "max_world_matrix_err": 0.3893428430090079,
+   "max_joint_matrix_err": 0.3801659524951916
+  }
+ ]
+}

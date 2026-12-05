@@ -1,0 +1,7 @@
+# FIX(compile): the meshopt crate compiles C++ for wasm32 and needs clang + llvm-ar.
+# This PC has them in Visual Studio's LLVM folder (no separate install was needed).
+[env]
+CC_wasm32_unknown_unknown = "C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/Llvm/x64/bin/clang.exe"
+AR_wasm32_unknown_unknown = "C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/Llvm/x64/bin/llvm-ar.exe"
+CFLAGS_wasm32_unknown_unknown = "-include C:/VibeArea/EVANI.Mesh/experiments/meshy-wasm-pipeline/v02/wasm_asset/wasm_math_shim.h"
+CXXFLAGS_wasm32_unknown_unknown = "-include C:/VibeArea/EVANI.Mesh/experiments/meshy-wasm-pipeline/v02/wasm_asset/wasm_math_shim.h"

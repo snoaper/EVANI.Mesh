@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>WASM Deterministic PBR Viewer</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #181c24; overflow: hidden; font-family: system-ui, sans-serif; color: #e2e8f0; }
+    canvas { width: 100%; height: 100%; display: block; }
+    #hud { position: fixed; top: 12px; left: 12px; background: rgba(15, 19, 26, 0.85); padding: 10px 14px; border-radius: 8px; border: 1px solid #2d3748; font-size: 13px; }
+    select { background: #2d3748; color: #fff; border: 1px solid #4a5568; border-radius: 4px; padding: 3px 6px; margin-left: 6px; }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <label>LOD Tier:
+      <select id="lodSelect">
+        <option value="0" selected>FULL (100% Raw Mesh)</option>
+        <option value="1">NEAR (20%)</option>
+        <option value="2">MID (6%)</option>
+        <option value="3">FAR (1.5%)</option>
+      </select>
+    </label>
+    <span id="stats" style="margin-left: 12px; color: #94a3b8;">Loading WASM...</span>
+  </div>
+  <canvas id="glcanvas"></canvas>
+
+<script>
+const VS_SRC = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_position;
+layout(location = 1) in vec3 a_normal;
+layout(location = 2) in vec2 a_uv0;
+layout(location = 3) in vec2 a_uv1;
+layout(location = 4) in vec4 a_tangent;
+layout(location = 5) in uvec4 a_joints;
+layout(location = 6) in vec4 a_weights;
+
+uniform mat4 u_model;
+uniform mat4 u_viewProj;
+uniform bool u_hasSkin;
+uniform mat4 u_jointMatrices[128];
+
+out vec3 v_worldPos;
+out vec3 v_normal;
+out vec4 v_tangent;
+out vec2 v_uv0;
+out vec2 v_uv1;
+
+void main() {
+  vec4 pos = vec4(a_position, 1.0);
+  vec3 norm = a_normal;
+  vec3 tang = a_tangent.xyz;
+  if (u_hasSkin) {
+    mat4 skin = a_weights.x * u_jointMatrices[a_joints.x] +
+                a_weights.y * u_jointMatrices[a_joints.y] +
+                a_weights.z * u_jointMatrices[a_joints.z] +
+                a_weights.w * u_jointMatrices[a_joints.w];
+    pos = skin * pos;
+    mat3 rot = mat3(skin);
+    norm = rot * norm;
+    tang = rot * tang;
+  }
+  vec4 wp = u_model * pos;
+  v_worldPos = wp.xyz;
+  mat3 nMat = transpose(inverse(mat3(u_model)));
+  v_normal = normalize(nMat * norm);
+  v_tangent = vec4(normalize(nMat * tang), a_tangent.w);
+  v_uv0 = a_uv0;
+  v_uv1 = a_uv1;
+  gl_Position = u_viewProj * wp;
+}`;
+
+const FS_SRC = `#version 300 es
+precision highp float;
+in vec3 v_worldPos;
+in vec3 v_normal;
+in vec4 v_tangent;
+in vec2 v_uv0;
+in vec2 v_uv1;
+
+uniform vec3 u_cameraPos;
+uniform vec4 u_baseColorFactor;
+uniform float u_metallicFactor;
+uniform float u_roughnessFactor;
+uniform vec3 u_emissiveFactor;
+uniform float u_emissiveStrength;
+uniform float u_normalScale;
+uniform float u_occlusionStrength;
+uniform int u_alphaMode;
+uniform float u_alphaCutoff;
+uniform ivec4 u_uvSets0;
+uniform int u_uvSetEmissive;
+
+uniform sampler2D u_baseColorTex;
+uniform sampler2D u_metallicRoughnessTex;
+uniform sampler2D u_normalTex;
+uniform sampler2D u_occlusionTex;
+uniform sampler2D u_emissiveTex;
+
+out vec4 fragColor;
+const float PI = 3.14159265359;
+
+vec2 getUV(int idx) { return idx == 1 ? v_uv1 : v_uv0; }
+vec3 srgbToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+vec3 linearToSrgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
+
+vec2 envBRDFApprox(float roughness, float NdotV) {
+  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+  const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+  vec4 r = roughness * c0 + c1;
+  float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
+  return vec2(-1.04, 1.04) * a004 + r.zw;
+}
+
+vec3 sampleStudioEnv(vec3 dir, float roughness) {
+  float blur = roughness * roughness;
+  vec3 env = mix(vec3(0.16, 0.18, 0.22), vec3(0.50, 0.56, 0.66), dir.y * 0.5 + 0.5);
+  float intensity = mix(1.3, 0.25, roughness);
+  env += vec3(0.95, 0.97, 1.0) * smoothstep(0.65 - blur * 0.5, 0.98, dir.y) * intensity;
+  env += vec3(1.0, 0.96, 0.90) * smoothstep(0.70 - blur * 0.5, 0.99, dot(dir, normalize(vec3(0.6, 0.5, 0.6)))) * intensity * 0.8;
+  env += vec3(0.65, 0.78, 1.0) * smoothstep(0.72 - blur * 0.5, 0.99, dot(dir, normalize(vec3(-0.7, 0.3, -0.6)))) * intensity * 0.7;
+  return env;
+}
+
+vec3 pbrNeutral(vec3 color) {
+  const float startCompression = 0.76;
+  const float desaturation = 0.15;
+  float x = min(color.r, min(color.g, color.b));
+  color -= (x < 0.08 ? x - 6.25 * x * x : 0.04);
+  float peak = max(color.r, max(color.g, color.b));
+  if (peak < startCompression) return color;
+  const float d = 0.24;
+  float newPeak = 1.0 - d * d / (peak + d - startCompression);
+  color *= newPeak / peak;
+  float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+  return mix(color, vec3(newPeak), g);
+}
+
+void main() {
+  vec4 baseSample = texture(u_baseColorTex, getUV(u_uvSets0.x));
+  vec3 albedo = srgbToLinear(baseSample.rgb) * u_baseColorFactor.rgb;
+  float alpha = baseSample.a * u_baseColorFactor.a;
+  if (u_alphaMode == 1 && alpha < u_alphaCutoff) discard;
+
+  vec4 mr = texture(u_metallicRoughnessTex, getUV(u_uvSets0.y));
+  float roughness = clamp(mr.g * u_roughnessFactor, 0.04, 1.0);
+  float metallic = clamp(mr.b * u_metallicFactor, 0.0, 1.0);
+  float ao = mix(1.0, texture(u_occlusionTex, getUV(u_uvSets0.w)).r, u_occlusionStrength);
+  vec3 emissive = srgbToLinear(texture(u_emissiveTex, getUV(u_uvSetEmissive)).rgb) * u_emissiveFactor * u_emissiveStrength;
+
+  vec3 N = normalize(v_normal) * (gl_FrontFacing ? 1.0 : -1.0);
+  vec3 T = normalize(v_tangent.xyz);
+  vec3 B = cross(N, T) * v_tangent.w;
+  vec3 mapN = texture(u_normalTex, getUV(u_uvSets0.z)).xyz * 2.0 - 1.0;
+  mapN.xy *= u_normalScale;
+  N = normalize(mat3(T, B, N) * mapN);
+
+  vec3 V = normalize(u_cameraPos - v_worldPos);
+  vec3 L = normalize(vec3(0.5, 0.8, 0.6));
+  vec3 H = normalize(V + L);
+  float NdotV = max(dot(N, V), 1e-4);
+  float NdotL = max(dot(N, L), 0.0);
+  float NdotH = max(dot(N, H), 0.0);
+  float VdotH = max(dot(V, H), 0.0);
+
+  vec3 F0 = mix(vec3(0.04), albedo, metallic);
+  vec3 F = F0 + (1.0 - F0) * pow(1.0 - VdotH, 5.0);
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float denomD = (NdotH * NdotH * (a2 - 1.0) + 1.0);
+  float D = a2 / (PI * denomD * denomD);
+  float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+  float G = (NdotV / (NdotV * (1.0 - k) + k)) * (NdotL / (NdotL * (1.0 - k) + k));
+
+  vec3 direct = (((vec3(1.0) - F) * (1.0 - metallic)) * albedo / PI + (D * G * F) / max(4.0 * NdotV * NdotL, 1e-4)) * vec3(2.2) * NdotL;
+  vec3 R = reflect(-V, N);
+  vec2 brdf = envBRDFApprox(roughness, NdotV);
+  vec3 F_ibl = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - NdotV, 5.0);
+  vec3 indirect = ((vec3(1.0) - F_ibl) * (1.0 - metallic) * albedo * sampleStudioEnv(N, 1.0) +
+                   sampleStudioEnv(R, roughness) * (F_ibl * brdf.x + brdf.y)) * ao;
+
+  vec3 color = pbrNeutral(direct + indirect + emissive);
+  fragColor = vec4(linearToSrgb(color), u_alphaMode == 0 ? 1.0 : alpha);
+}`;
+
+function mat4Perspective(fovRad, aspect, near, far) {
+  const f = 1.0 / Math.tan(fovRad / 2);
+  const nf = 1 / (near - far);
+  return new Float32Array([
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (far + near) * nf, -1,
+    0, 0, 2 * far * near * nf, 0
+  ]);
+}
+
+function mat4LookAt(eye, target, up) {
+  let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+  let len = Math.hypot(zx, zy, zz); zx /= len; zy /= len; zz /= len;
+  let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+  len = Math.hypot(xx, xy, xz); xx /= len; xy /= len; xz /= len;
+  let yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  return new Float32Array([
+    xx, yx, zx, 0,
+    xy, yy, zy, 0,
+    xz, yz, zz, 0,
+    -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+    -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+    -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+    1
+  ]);
+}
+
+function mat4Mul(a, b) {
+  const out = new Float32Array(16);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    }
+  }
+  return out;
+}
+
+async function main() {
+  const canvas = document.getElementById("glcanvas");
+  const gl = canvas.getContext("webgl2", { antialias: true });
+  const { instance } = await WebAssembly.instantiateStreaming(fetch("./wasm_asset.wasm"));
+  const wasm = instance.exports;
+  const memU8 = () => new Uint8Array(wasm.memory.buffer);
+  const memView = () => new DataView(wasm.memory.buffer);
+
+  function compile(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS_SRC));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS_SRC));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+
+  // Create 1x1 fallback textures (white for base/MR/AO, flat normal for normal, black for emissive)
+  function makeSolidTex(rgba) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(rgba));
+    return t;
+  }
+  const whiteTex = makeSolidTex([255, 255, 255, 255]);
+  const flatNormTex = makeSolidTex([128, 128, 255, 255]);
+  const blackTex = makeSolidTex([0, 0, 0, 255]);
+
+  // Decode raw embedded textures directly from WASM memory
+  const textures = [];
+  for (let i = 0; i < wasm.get_texture_count(); i++) {
+    const ptr = wasm.get_texture_ptr(i);
+    const len = wasm.get_texture_len(i);
+    const bmp = await createImageBitmap(new Blob([memU8().slice(ptr, ptr + len)]));
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+    gl.generateMipmap(gl.TEXTURE_2D);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+textures.push(t);
+}
+// Read MaterialDef structs directly from WASM linear memory
+const materials = [];
+for (let i = 0; i < wasm.get_material_count(); i++) {
+const p = wasm.get_material_ptr(i);
+const dv = memView();
+materials.push({
+baseColorFactor: [dv.getFloat32(p, true), dv.getFloat32(p + 4, true), dv.getFloat32(p + 8, true), dv.getFloat32(p + 12, true)],
+metallicFactor: dv.getFloat32(p + 16, true),
+roughnessFactor: dv.getFloat32(p + 20, true),
+emissiveFactor: [dv.getFloat32(p + 24, true), dv.getFloat32(p + 28, true), dv.getFloat32(p + 32, true)],
+emissiveStrength: dv.getFloat32(p + 36, true),
+alphaMode: dv.getUint32(p + 40, true),
+alphaCutoff: dv.getFloat32(p + 44, true),
+doubleSided: dv.getUint8(p + 48) !== 0,
+baseColorTex: dv.getInt32(p + 52, true),
+baseColorUv: dv.getUint32(p + 56, true),
+mrTex: dv.getInt32(p + 60, true),
+mrUv: dv.getUint32(p + 64, true),
+normTex: dv.getInt32(p + 68, true),
+normUv: dv.getUint32(p + 72, true),
+normScale: dv.getFloat32(p + 76, true),
+occTex: dv.getInt32(p + 80, true),
+occUv: dv.getUint32(p + 84, true),
+occStrength: dv.getFloat32(p + 88, true),
+emissiveTex: dv.getInt32(p + 92, true),
+emissiveUv: dv.getUint32(p + 96, true),
+});
+}
+// Build VAOs for every node's mesh primitives across all 4 LOD tiers
+const drawCalls = [];
+const nodeCount = wasm.get_node_count();
+for (let n = 0; n < nodeCount; n++) {
+const meshIdx = wasm.get_node_mesh(n);
+if (meshIdx < 0) continue;
+const skinIdx = wasm.get_node_skin(n);
+const primCount = wasm.get_primitive_count(meshIdx);
+for (let p = 0; p < primCount; p++) {
+const matIdx = wasm.get_primitive_material(meshIdx, p);
+const lods = [0, 1, 2, 3].map((lod) => {
+const vPtr = wasm.get_vertices_ptr(meshIdx, p, lod);
+const vLen = wasm.get_vertices_len(meshIdx, p, lod);
+const iPtr = wasm.get_indices_ptr(meshIdx, p, lod);
+const iLen = wasm.get_indices_len(meshIdx, p, lod);
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+const vbo = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+gl.bufferData(gl.ARRAY_BUFFER, memU8().subarray(vPtr, vPtr + vLen), gl.STATIC_DRAW);
+const ebo = gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, memU8().subarray(iPtr, iPtr + iLen), gl.STATIC_DRAW);
+const STRIDE = 80;
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE, 0);
+gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, STRIDE, 12);
+gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, STRIDE, 24);
+gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, STRIDE, 32);
+gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, STRIDE, 40);
+gl.enableVertexAttribArray(5); gl.vertexAttribIPointer(5, 4, gl.UNSIGNED_SHORT, STRIDE, 56);
+gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 4, gl.FLOAT, false, STRIDE, 64);
+gl.bindVertexArray(null);
+return { vao, count: iLen / 4 };
+});
+drawCalls.push({ nodeIdx: n, skinIdx, matIdx, lods });
+}
+}
+// Orbit camera controls
+let yaw = 0.4, pitch = 0.2, dist = 2.4, dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener("pointerdown", (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+window.addEventListener("pointerup", () => { dragging = false; });
+window.addEventListener("pointermove", (e) => {
+if (!dragging) return;
+yaw -= (e.clientX - lastX) * 0.008;
+pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - lastY) * 0.008));
+lastX = e.clientX; lastY = e.clientY;
+});
+canvas.addEventListener("wheel", (e) => { dist = Math.max(0.4, Math.min(20.0, dist * (1 + e.deltaY * 0.001))); });
+const uLoc = (name) => gl.getUniformLocation(prog, name);
+gl.uniform1i(uLoc("u_baseColorTex"), 0);
+gl.uniform1i(uLoc("u_metallicRoughnessTex"), 1);
+gl.uniform1i(uLoc("u_normalTex"), 2);
+gl.uniform1i(uLoc("u_occlusionTex"), 3);
+gl.uniform1i(uLoc("u_emissiveTex"), 4);
+const lodSelect = document.getElementById("lodSelect");
+const statsEl = document.getElementById("stats");
+function render(now) {
+canvas.width = canvas.clientWidth * devicePixelRatio;
+canvas.height = canvas.clientHeight * devicePixelRatio;
+gl.viewport(0, 0, canvas.width, canvas.height);
+gl.enable(gl.DEPTH_TEST);
+gl.clearColor(0.09, 0.11, 0.14, 1.0);
+gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+const lod = parseInt(lodSelect.value, 10);
+const tSec = now * 0.001;
+const camPos = [
+dist * Math.cos(pitch) * Math.sin(yaw),
+dist * Math.sin(pitch),
+dist * Math.cos(pitch) * Math.cos(yaw)
+];
+const proj = mat4Perspective(0.785, canvas.width / canvas.height, 0.05, 100.0);
+const view = mat4LookAt(camPos, [0, 0, 0], [0, 1, 0]);
+gl.uniformMatrix4fv(uLoc("u_viewProj"), false, mat4Mul(proj, view));
+gl.uniform3fv(uLoc("u_cameraPos"), camPos);
+let totalTris = 0;
+for (const dc of drawCalls) {
+const skinId = dc.skinIdx >= 0 ? dc.skinIdx : 0;
+wasm.update_scene(0, tSec, skinId);
+const modelPtr = wasm.get_node_world_matrix_ptr(dc.nodeIdx);
+gl.uniformMatrix4fv(uLoc("u_model"), false, new Float32Array(wasm.memory.buffer, modelPtr, 16));
+const hasSkin = dc.skinIdx >= 0;
+gl.uniform1i(uLoc("u_hasSkin"), hasSkin ? 1 : 0);
+if (hasSkin) {
+const jPtr = wasm.get_joint_matrices_ptr();
+gl.uniformMatrix4fv(uLoc("u_jointMatrices"), false, new Float32Array(wasm.memory.buffer, jPtr, 128 * 16));
+}
+const m = materials[dc.matIdx] || {
+baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1,
+emissiveFactor: [0, 0, 0], emissiveStrength: 1, alphaMode: 0, alphaCutoff: 0.5,
+doubleSided: false, baseColorTex: -1, baseColorUv: 0, mrTex: -1, mrUv: 0,
+normTex: -1, normUv: 0, normScale: 1, occTex: -1, occUv: 0, occStrength: 1,
+emissiveTex: -1, emissiveUv: 0
+};
+if (m.doubleSided) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE);
+if (m.alphaMode === 2) {
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+} else {
+gl.disable(gl.BLEND);
+}
+gl.uniform4fv(uLoc("u_baseColorFactor"), m.baseColorFactor);
+gl.uniform1f(uLoc("u_metallicFactor"), m.metallicFactor);
+gl.uniform1f(uLoc("u_roughnessFactor"), m.roughnessFactor);
+gl.uniform3fv(uLoc("u_emissiveFactor"), m.emissiveFactor);
+gl.uniform1f(uLoc("u_emissiveStrength"), m.emissiveStrength);
+gl.uniform1f(uLoc("u_normalScale"), m.normScale);
+gl.uniform1f(uLoc("u_occlusionStrength"), m.occStrength);
+gl.uniform1i(uLoc("u_alphaMode"), m.alphaMode);
+gl.uniform1f(uLoc("u_alphaCutoff"), m.alphaCutoff);
+gl.uniform4i(uLoc("u_uvSets0"), m.baseColorUv, m.mrUv, m.normUv, m.occUv);
+gl.uniform1i(uLoc("u_uvSetEmissive"), m.emissiveUv);
+const bindSlot = (unit, idx, fallback) => {
+gl.activeTexture(gl.TEXTURE0 + unit);
+gl.bindTexture(gl.TEXTURE_2D, idx >= 0 && textures[idx] ? textures[idx] : fallback);
+};
+bindSlot(0, m.baseColorTex, whiteTex);
+bindSlot(1, m.mrTex, whiteTex);
+bindSlot(2, m.normTex, flatNormTex);
+bindSlot(3, m.occTex, whiteTex);
+bindSlot(4, m.emissiveTex, blackTex);
+const tier = dc.lods[lod];
+gl.bindVertexArray(tier.vao);
+gl.drawElements(gl.TRIANGLES, tier.count, gl.UNSIGNED_INT, 0);
+totalTris += tier.count / 3;
+}
+statsEl.textContent = `Triangles: ${Math.round(totalTris).toLocaleString()} | Animations: ${wasm.get_anim_count()}`;
+requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+}
+main();
+</script>
+</body>
+</html>

@@ -1,0 +1,204 @@
+{
+ "model": "robot_rigged.glb",
+ "version": "v1",
+ "meshes": [
+  {
+   "mesh": 0,
+   "prim": 0,
+   "orig_vertices": 160475,
+   "orig_triangles": 198067,
+   "orig_has_tangents": false,
+   "orig_attributes": [
+    "JOINTS_0",
+    "NORMAL",
+    "POSITION",
+    "TEXCOORD_0",
+    "WEIGHTS_0"
+   ],
+   "lods": [
+    {
+     "lod": "full",
+     "vertices": 594169,
+     "triangles": 198067,
+     "index_max_ok": true,
+     "zero_vertices": 0,
+     "triangles_identical_to_original": 198067,
+     "triangles_missing_vs_original": 0,
+     "triangles_extra_vs_original": 0,
+     "tangent_len_min_max": [
+      0.9999998211860657,
+      1.0000001192092896
+     ],
+     "vertex_count_ratio_vs_original": 3.703
+    },
+    {
+     "lod": "near",
+     "vertices": 594169,
+     "triangles": 198067,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    },
+    {
+     "lod": "mid",
+     "vertices": 594169,
+     "triangles": 198067,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    },
+    {
+     "lod": "far",
+     "vertices": 594169,
+     "triangles": 198067,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "image": 0,
+   "mime": "image/png",
+   "bytes": 3482800,
+   "sha256_glb": "e3eea5b80da77ed2ec03e3235f96b2b4d4cb3f040cf99e71b04b16ca66ba7313",
+   "wasm_identical": true,
+   "file_identical": true
+  },
+  {
+   "image": 1,
+   "mime": "image/png",
+   "bytes": 3516876,
+   "sha256_glb": "5e40aa1a90d91205e23372aafb9c65ecc64dbb4a0c7ce33175083d409ad20fc3",
+   "wasm_identical": true,
+   "file_identical": true
+  },
+  {
+   "image": 2,
+   "mime": "image/png",
+   "bytes": 25177,
+   "sha256_glb": "9110a7b46cbb7e27bd15bda74e021ae6f9e4bba7765843311037de996d448fe8",
+   "wasm_identical": true,
+   "file_identical": true
+  }
+ ],
+ "materials": [
+  {
+   "material": 0,
+   "name": "Material_0",
+   "identical": true,
+   "diffs": {},
+   "extensions_dropped": [],
+   "texture_transforms_dropped": []
+  }
+ ],
+ "samplers_in_glb": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "nodes": {
+  "count_orig": 24,
+  "count_gen": 24,
+  "trs_mismatch": [],
+  "hierarchy_mismatch": []
+ },
+ "skins": [
+  {
+   "skin": 0,
+   "joints_identical": true,
+   "ibm_identical": true,
+   "skeleton_root_field": null
+  }
+ ],
+ "animations": [
+  {
+   "clip": "Idle",
+   "channels_orig": 66,
+   "channels_gen": 66,
+   "timestamps_identical": 66,
+   "values_identical": 66,
+   "channels_with_diffs": [],
+   "channel_end_times": [
+    3.03333
+   ]
+  },
+  {
+   "clip": "Jump",
+   "channels_orig": 66,
+   "channels_gen": 66,
+   "timestamps_identical": 66,
+   "values_identical": 66,
+   "channels_with_diffs": [],
+   "channel_end_times": [
+    1.43333
+   ]
+  },
+  {
+   "clip": "Walk",
+   "channels_orig": 66,
+   "channels_gen": 66,
+   "timestamps_identical": 66,
+   "values_identical": 66,
+   "channels_with_diffs": [],
+   "channel_end_times": [
+    1.1
+   ]
+  },
+  {
+   "clip": "Wave",
+   "channels_orig": 66,
+   "channels_gen": 66,
+   "timestamps_identical": 66,
+   "values_identical": 66,
+   "channels_with_diffs": [],
+   "channel_end_times": [
+    2.03333
+   ]
+  }
+ ],
+ "poses_vs_spec": [
+  {
+   "clip": 99,
+   "t": 0,
+   "max_world_matrix_err": 1.3856593661376593e-07,
+   "max_joint_matrix_err": 1.4420097647355963e-07
+  },
+  {
+   "clip": 0,
+   "t": 0.5,
+   "max_world_matrix_err": 4.6703165124117874e-07,
+   "max_joint_matrix_err": 5.449167101434504e-07
+  },
+  {
+   "clip": 2,
+   "t": 0.5,
+   "max_world_matrix_err": 7.816236706759128e-07,
+   "max_joint_matrix_err": 8.485703103522368e-07
+  },
+  {
+   "clip": 2,
+   "t": 1.7,
+   "max_world_matrix_err": 3.497588304535171e-07,
+   "max_joint_matrix_err": 3.4799774561999897e-07
+  },
+  {
+   "clip": 3,
+   "t": 1.7,
+   "max_world_matrix_err": 1.7746293157205884e-07,
+   "max_joint_matrix_err": 1.7746238301086237e-07
+  },
+  {
+   "clip": 3,
+   "t": 0.5,
+   "max_world_matrix_err": 2.09285538343984e-07,
+   "max_joint_matrix_err": 1.8272996393786656e-07
+  },
+  {
+   "clip": 1,
+   "t": 1,
+   "max_world_matrix_err": 3.965942245720555e-07,
+   "max_joint_matrix_err": 3.6445672635387893e-07
+  }
+ ]
+}

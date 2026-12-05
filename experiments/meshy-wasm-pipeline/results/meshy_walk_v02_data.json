@@ -1,0 +1,132 @@
+{
+ "model": "meshy_walk.glb",
+ "version": "v02",
+ "meshes": [
+  {
+   "mesh": 0,
+   "prim": 0,
+   "orig_vertices": 12940,
+   "orig_triangles": 20000,
+   "orig_has_tangents": true,
+   "orig_attributes": [
+    "JOINTS_0",
+    "NORMAL",
+    "POSITION",
+    "TANGENT",
+    "TEXCOORD_0",
+    "WEIGHTS_0"
+   ],
+   "lods": [
+    {
+     "lod": "full",
+     "vertices": 12940,
+     "triangles": 20000,
+     "index_max_ok": true,
+     "zero_vertices": 0,
+     "triangles_identical_to_original": 20000,
+     "triangles_missing_vs_original": 0,
+     "triangles_extra_vs_original": 0,
+     "tangent_len_min_max": [
+      0.9999293684959412,
+      1.0000700950622559
+     ],
+     "vertex_count_ratio_vs_original": 1.0
+    },
+    {
+     "lod": "near",
+     "vertices": 3435,
+     "triangles": 4000,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    },
+    {
+     "lod": "mid",
+     "vertices": 1257,
+     "triangles": 1200,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    },
+    {
+     "lod": "far",
+     "vertices": 522,
+     "triangles": 356,
+     "index_max_ok": true,
+     "zero_vertices": 0
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "image": 0,
+   "mime": "image/jpeg",
+   "bytes": 652295,
+   "sha256_glb": "8208da5d757e6a25cb17990ac8655b022c75a67c0265c2f03594d3912529451e",
+   "wasm_identical": true,
+   "file_identical": true
+  }
+ ],
+ "materials": [
+  {
+   "material": 0,
+   "name": "Material_0",
+   "identical": true,
+   "diffs": {},
+   "extensions_dropped": [],
+   "texture_transforms_dropped": []
+  }
+ ],
+ "samplers_in_glb": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "nodes": {
+  "count_orig": 26,
+  "count_gen": 26,
+  "trs_mismatch": [],
+  "hierarchy_mismatch": []
+ },
+ "skins": [
+  {
+   "skin": 0,
+   "joints_identical": true,
+   "ibm_identical": true,
+   "skeleton_root_field": null
+  }
+ ],
+ "animations": [
+  {
+   "clip": "Armature|Walking_Woman|baselayer",
+   "channels_orig": 66,
+   "channels_gen": 66,
+   "timestamps_identical": 66,
+   "values_identical": 66,
+   "channels_with_diffs": [],
+   "channel_end_times": [
+    1.0
+   ]
+  }
+ ],
+ "poses_vs_spec": [
+  {
+   "clip": 99,
+   "t": 0,
+   "max_world_matrix_err": 1.3435418892704387e-07,
+   "max_joint_matrix_err": 2.9554365653439163e-05
+  },
+  {
+   "clip": 0,
+   "t": 0.5,
+   "max_world_matrix_err": 2.728966940201971e-07,
+   "max_joint_matrix_err": 6.349268633698557e-05
+  },
+  {
+   "clip": 0,
+   "t": 1.7,
+   "max_world_matrix_err": 2.366760782912536e-07,
+   "max_joint_matrix_err": 4.0508648396553326e-05
+  }
+ ]
+}
