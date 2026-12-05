@@ -85,9 +85,11 @@ export class Viewer {
     this.camera.aspect = w / h
     // A panel over the right side (the animation library): the picture moves left by half its width, so the
     // model stays in the middle of the part still showing. Not when the panel covers nearly all of it.
+    // It also zooms out so the model fits the narrower part.
     const inset = this.insetRight > 0 && this.insetRight < w * 0.7 ? this.insetRight : 0
     if (inset) this.camera.setViewOffset(w, h, inset / 2, 0, w, h)
     else this.camera.clearViewOffset()
+    this.camera.zoom = inset ? Math.max(0.45, (w - inset) / w) : 1
     this.camera.updateProjectionMatrix()
   }
 
@@ -100,24 +102,27 @@ export class Viewer {
       this.root.traverse((o) => { if (!this.hips && o.isBone && /hips/i.test(o.name)) this.hips = o })
     }
     if (!this.hips) return
+    // The camera keeps the offset the hips have from where they stood when the model was framed: a clip that
+    // starts elsewhere, or loops back, moves the camera with it rather than leaving it behind.
     const p = this.hips.getWorldPosition(this._hipsNow || (this._hipsNow = new THREE.Vector3()))
-    if (this._hipsLast) {
-      const dx = p.x - this._hipsLast.x
-      const dz = p.z - this._hipsLast.z
-      if (Math.abs(dx) + Math.abs(dz) > 1e-6 && Math.abs(dx) + Math.abs(dz) < 0.5) {
-        this.camera.position.x += dx
-        this.camera.position.z += dz
-        this.controls.target.x += dx
-        this.controls.target.z += dz
-        this.key.position.x += dx
-        this.key.position.z += dz
-        this.key.target.position.set(this.controls.target.x, 0, this.controls.target.z)
-        this.key.target.updateMatrixWorld()
-      }
-      this._hipsLast.copy(p)
-    } else {
-      this._hipsLast = p.clone()
+    if (!this._hipsLast) {
+      this._hipsLast = p.clone() // where the hips were when framed: the camera's reference
+      this._followed = new THREE.Vector2()
+      return
     }
+    const dx = p.x - this._hipsLast.x - this._followed.x
+    const dz = p.z - this._hipsLast.z - this._followed.y
+    if (Math.abs(dx) + Math.abs(dz) < 1e-6) return
+    this._followed.x += dx
+    this._followed.y += dz
+    this.camera.position.x += dx
+    this.camera.position.z += dz
+    this.controls.target.x += dx
+    this.controls.target.z += dz
+    this.key.position.x += dx
+    this.key.position.z += dz
+    this.key.target.position.set(this.controls.target.x, 0, this.controls.target.z)
+    this.key.target.updateMatrixWorld()
   }
 
   setInsetRight(px) {
@@ -269,6 +274,10 @@ export class Viewer {
     const dir = new THREE.Vector3(0.55, 0.32, 0.77).normalize()
     this.camera.position.copy(center).addScaledVector(dir, dist)
     this.controls.target.copy(center)
+    this.key.position.set(center.x + 2, 4, center.z + 3) // the light follows too (see _follow)
+    this.key.target.position.set(center.x, 0, center.z)
+    this.key.target.updateMatrixWorld()
+    this._hipsLast = null // the follow starts again from here
     this.camera.near = dist / 100
     this.camera.far = dist * 100
     this.camera.updateProjectionMatrix()
