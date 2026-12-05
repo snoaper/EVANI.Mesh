@@ -4,7 +4,8 @@ Only the standard library is used here, so setup can import it before any packag
 
 Every folder can be moved with one environment variable (or the same key in emesh.local.json):
   EMESH_MODELS_DIR    where the model weights live          (default: <repo>/models)
-  EMESH_OUTPUTS_DIR   generated models and job history      (default: <repo>/outputs)
+  EMESH_OUTPUTS_DIR   server logs and job index             (default: <repo>/outputs)
+  EMESH_PROJECT_DIR   project for HTTP model outputs        (default: <repo>)
   EMESH_PORT          the local web server's port           (default: 8931)
   EMESH_PROJECT_ROOTS folders holding Evani projects, ';'-separated; the E.Mesh tab's
                       requests are picked up from projects inside them (default: the repo's parent)
@@ -68,6 +69,7 @@ class Settings:
     machine: dict = field(default_factory=dict)
     colour_match: bool = True
     anim_library: Path = REPO / "library" / "animations" / "meshy"
+    project_dir: Path | None = None
 
     @property
     def trellis_dir(self) -> Path:
@@ -109,6 +111,7 @@ def load() -> Settings:
         machine=local.get("machine", {}),
         colour_match=str(_setting("EMESH_COLOUR_MATCH", "colour_match", "1")).strip().lower() not in ("0", "false", "no", "off"),
         anim_library=Path(_setting("EMESH_ANIM_LIBRARY", "anim_library", REPO / "library" / "animations" / "meshy")).resolve(),
+        project_dir=Path(_setting("EMESH_PROJECT_DIR", "project_dir", REPO)).resolve(),
     )
 
 

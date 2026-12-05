@@ -68,7 +68,7 @@ Options: `--check` (hardware check and model choice only), `--skip-weights`, `--
 
 **Where the weights go.** By default they go in the `models/` folder inside this project, which git ignores.
 To move them, set `EMESH_MODELS_DIR` or run `emesh setup --models-dir <folder>`; setup saves that in `emesh.local.json`.
-Other settings: `EMESH_OUTPUTS_DIR` (generated models and history, default `outputs/`), `EMESH_PORT` (default 8931),
+Other settings: `EMESH_OUTPUTS_DIR` (server logs and job index, default `outputs/`), `EMESH_PORT` (default 8931),
 `EMESH_PROJECT_ROOTS` (folders holding Evani projects, default this folder's parent), `EMESH_BLENDER`, and
 `EMESH_COLOUR_MATCH` (`0` keeps each texture exactly as the model baked it).
 
@@ -227,8 +227,22 @@ So the tab and the server talk through files (`backend/emesh/tab_bridge.py`):
   Files over 6 MB are also split into parts, because the tab reads up to 8 MB at a time.
   That folder ignores itself in git.
 
-The server picks up projects under `EMESH_PROJECT_ROOTS`. Downloads from the tab go through Evani's own Save window,
-up to 24 MB per file. Bigger files stay in the project folder.
+The server picks up projects under `EMESH_PROJECT_ROOTS` and finds saved jobs in the tab's models folder,
+`outputs/jobs` and any registered job folders. The tab can open and download saved models with the server off.
+New jobs from the tab, HTTP API and scripts such as `tools/capability_eval.py` keep their models, exports
+and thumbnail images together in `.evani/tabs/emesh/models/<id>/`. The API saves to the E.Mesh project by
+default. Set `EMESH_PROJECT_DIR` when running an isolated server for another project.
+Evani.App's file register keeps the E.Mesh models folder for good under the purpose “E.Mesh model outputs.”
+Downloads go through Evani's Save window, up to 24 MB per file. Bigger files stay in the project folder.
+
+To register an existing jobs folder in this project, run this from the checkout in PowerShell.
+
+```powershell
+$env:PYTHONPATH = 'backend'
+.venv\Scripts\python.exe tools\register_models.py --jobs .evani/tmp/capability-eval/outputs/jobs
+```
+
+The script writes the tab's saved-model catalog and any needed file parts. The original jobs stay where they are.
 
 ## Models used and their licences
 

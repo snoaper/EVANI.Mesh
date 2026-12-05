@@ -20,8 +20,8 @@ from pydantic import BaseModel
 
 from . import __version__, anim_library, config, export, gpu, hardware
 from .engines import make as make_engine
-from .jobs import JobStore, Model, TaskQueue
-from .tab_bridge import IMAGE_EXT, TabBridge
+from .jobs import ACTIVE, JobStore, Model, TaskQueue
+from .tab_bridge import IMAGE_EXT, MODEL_DIR, TabBridge, _write_json, discover_project_models, model_entry, read_catalog
 
 WEB_DIR = config.REPO / "web"
 MAX_VIEWS = 4   # pictures of one object per model (trellis2_multi.MAX_VIEWS)
@@ -54,19 +54,42 @@ class App:
         self.settings = settings
         self.engine_name = engine_name or settings.engine
         self.engine = make_engine(self.engine_name, settings)
-        self.store = JobStore(settings.jobs_dir)
+        self.project = (settings.project_dir or settings.outputs_dir).resolve()
+        self.store = JobStore(settings.jobs_dir, model_root=self.project / MODEL_DIR)
+        discover_project_models(self.store, self.project, read_catalog(self.project).get("roots"))
+        for m in self.store.list():
+            if m.state == "queued":
+                self.prepare_model(m)
+        self.store.listeners.append(self.save_viewer_record)
         self.queue = TaskQueue(self.store, {
             "generate": self.task_generate,
             "rig": self.task_rig,
             "export": self.task_export,
-        }, cancel_hooks={"generate": self.engine.cancel})
+        }, cancel_hooks={"generate": self.engine.cancel}, prepare=self.prepare_model)
         # Library animations are fitted in Blender on the CPU: their own queue, so a pick never waits
         # behind a model being made on the graphics card.
-        self.cpu_queue = TaskQueue(self.store, {"anim": self.task_anim}, name="emesh-cpu-queue")
+        self.cpu_queue = TaskQueue(self.store, {"anim": self.task_anim}, name="emesh-cpu-queue",
+                                   prepare=self.prepare_model)
         self.bridge = TabBridge(self.store, self.queue, settings.project_roots, self.info,
-                                anim_queue=self.cpu_queue, library=lambda: anim_library.library(settings))
+                                anim_queue=self.cpu_queue, library=lambda: anim_library.library(settings), home=self.project)
         self._gpu_cache = (0.0, {})
         self._hardware: dict | None = None
+
+    def model_project(self, m: Model) -> Path:
+        if m.path.parent.parts[-3:] == MODEL_DIR.parts[-3:]:
+            return m.path.parents[4]
+        bridge = getattr(self, "bridge", None)
+        projects = list(bridge.projects.values()) if bridge else []
+        containing = [p for p in projects if m.path.is_relative_to(p)]
+        return max(containing, key=lambda p: len(p.parts), default=self.project)
+
+    def prepare_model(self, m: Model) -> None:
+        self.store.copy_for_work(m, self.model_project(m) / MODEL_DIR)
+
+    def save_viewer_record(self, m: Model) -> None:
+        project = self.model_project(m)
+        if m.path.parent == project / MODEL_DIR and m.state not in ACTIVE and "glb" in m.files:
+            _write_json(m.path / "viewer.json", model_entry(m, project))
 
     # ---------------------------------------------------------------- info
     def gpu_info(self) -> dict:
@@ -191,7 +214,8 @@ class App:
         """Models made before the character check get it once, one at a time, in the background."""
         for m in list(self.store.list()):
             settled = m.state in ("done", "failed", "cancelled") and self.queue.current is None
-            if settled and m.files.get("glb") and not m.files.get("rigged") and "character" not in m.result:
+            if (settled and m.path.parent == self.model_project(m) / MODEL_DIR and m.files.get("glb")
+                    and not m.files.get("rigged") and "character" not in m.result):
                 self.check_character(m)
                 if "character" in m.result:
                     self.store.save(m)
@@ -379,7 +403,8 @@ def create_app(settings: config.Settings | None = None, engine: str | None = Non
 
     @api.delete("/api/models/{mid}")
     def delete(mid: str):
-        if not state.store.delete(state.model_or_404(mid).id):
+        m = state.model_or_404(mid)
+        if not state.store.delete(m.id, state.model_project(m) / MODEL_DIR):
             raise HTTPException(409, "It is still being made.")
         return {"ok": True}
 

@@ -32,6 +32,7 @@ for (const n of ['ship-front', 'ship-side', 'ship-top']) fs.copyFileSync(figure,
 const env = {
   ...process.env, PYTHONPATH: path.join(REPO, 'backend'), PYTHONUTF8: '1', EMESH_MOCK_DELAY: '0.15',
   EMESH_OUTPUTS_DIR: path.join(TMP, 'out'), EMESH_PROJECT_ROOTS: path.join(TMP, 'projects'), EMESH_COLOUR_MATCH: '0',
+  EMESH_PROJECT_DIR: project,
 }
 const procs = []
 const start = (args) => {

@@ -149,6 +149,48 @@ def test_tab_refuses_other_projects_models(tmp_path):
     assert store.get(m.id) is not None
 
 
+def test_tab_recovers_models_from_other_job_folders(tmp_path):
+    from tools.register_models import register
+
+    project = tmp_path / "E.Mesh"
+    tab = project / ".evani" / "tabs" / "emesh"
+    private = project / "evaluation" / "jobs"
+    old_store = JobStore(private)
+    m = old_store.new_model("Knight", {})
+    m.state = "done"
+    m.files = {"input": "input.png", "glb": "model.glb"}
+    shutil.copyfile(PICTURE, m.path / m.input)
+    mesh = b"x" * (PART_BYTES + 15)
+    (m.path / "model.glb").write_bytes(mesh)
+    old_store.save(m)
+    job = m.path / "job.json"
+    before = job.read_bytes()
+
+    catalog = register(project, [private])
+    entry, = catalog["models"]
+    assert entry["name"] == "Knight"
+    assert (project / entry["files"]["input"]["path"]).is_file()
+    assert b"".join((project / p).read_bytes() for p in entry["files"]["glb"]["parts"]) == mesh
+    assert job.read_bytes() == before
+    assert not list(m.path.glob("*.part*"))
+
+    store = JobStore(project / "outputs" / "jobs")
+    rig_opts = []
+    tq = TaskQueue(store, {"rig": lambda m, opts, progress: rig_opts.append(opts) or {}})
+    bridge = TabBridge(store, tq, [tmp_path], lambda: {})
+    req_dir = tab / "requests"
+    req_dir.mkdir()
+    request = req_dir / f"rtest3~rig~j={m.id}~a=humanoid.png"
+    shutil.copyfile(PICTURE, request)
+    bridge.tick(now=time.time() + 10)
+    assert _wait(lambda: bool(rig_opts))
+    assert rig_opts == [{"preset": "humanoid"}]
+    status = json.loads((tab / "status.json").read_text(encoding="utf-8"))
+    assert status["catalog_at"] == catalog["at"]
+    assert status["requests"]["rtest3"]["ok"] is True
+    assert [entry["id"] for entry in status["models"]] == [m.id]
+
+
 # ---------------------------------------------------------------- HTTP API (stand-in engine)
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
@@ -173,6 +215,13 @@ def test_api_generate_and_download(client):
     assert _wait(lambda: client.get(f"/api/models/{mid}").json()["state"] == "done")
     m = client.get(f"/api/models/{mid}").json()
     assert m["has_model"] and m["settings"]["seed"] == 5
+    app = client.app.state.emesh
+    folder = app.project / ".evani" / "tabs" / "emesh" / "models" / mid
+    record = folder / "viewer.json"
+    assert _wait(record.is_file)
+    saved = json.loads(record.read_text(encoding="utf-8"))
+    assert saved["files"]["glb"]["path"] == (folder / "model.glb").relative_to(app.project).as_posix()
+    assert (app.project / saved["files"]["input"]["path"]).is_file()
     glb = client.get(m["urls"]["glb"])
     assert glb.status_code == 200 and glb.content[:4] == b"glTF"
     # OBJ export goes through the same queue
@@ -183,12 +232,41 @@ def test_api_generate_and_download(client):
     import zipfile
     names = zipfile.ZipFile(io.BytesIO(z)).namelist()
     assert "model.obj" in names and "model.mtl" in names and any(n.endswith(".png") for n in names)
+    assert _wait(lambda: "obj" in json.loads(record.read_text(encoding="utf-8"))["files"])
     # FBX needs Blender, which this test settings lacks: the task fails with a plain reason
     client.post(f"/api/models/{mid}/export", json={"format": "fbx"})
     assert _wait(lambda: client.get(f"/api/models/{mid}").json()["state"] == "failed")
     assert "Blender" in client.get(f"/api/models/{mid}").json()["error"]
     assert client.delete(f"/api/models/{mid}").status_code == 200
     assert client.get(f"/api/models/{mid}").status_code == 404
+
+
+def test_api_keeps_new_exports_for_historical_models_in_the_viewer_folder(client):
+    app = client.app.state.emesh
+    historical = app.project / "outputs" / "jobs"
+    old_store = JobStore(historical)
+    m = old_store.new_model("Old model", {})
+    from emesh.engines.mock import MockEngine
+
+    shutil.copyfile(PICTURE, m.path / m.input)
+    result = MockEngine().generate(str(m.path / m.input), str(m.path), {}, lambda p, s: None)
+    m.files = {"input": m.input, "glb": Path(result["glb"]).name}
+    m.state = "done"
+    old_store.save(m)
+    before = (m.path / "job.json").read_bytes()
+    app.store.discover(historical)
+
+    assert client.post(f"/api/models/{m.id}/export", json={"format": "obj"}).status_code == 200
+    output = app.store.model_root / m.id
+    assert _wait(lambda: (output / "viewer.json").is_file())
+    assert (output / "model_obj.zip").is_file()
+    assert not (m.path / "model_obj.zip").exists()
+    assert (m.path / "job.json").read_bytes() == before
+
+    assert client.delete(f"/api/models/{m.id}").status_code == 200
+    app.store.discover(historical, app.store.model_root)
+    assert app.store.get(m.id) is None
+    assert m.path.is_dir()
 
 
 def test_api_refuses_non_pictures(client):

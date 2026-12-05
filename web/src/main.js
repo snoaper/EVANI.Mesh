@@ -71,11 +71,14 @@ function ago(t) {
 
 const selected = () => S.models.find((m) => m.id === S.selectedId) || null
 const active = (m) => m && (m.state === 'queued' || m.state === 'running')
+const canManage = (m) => S.online && !!m && (!inEvani || T.canManage(m))
+const START_SERVER = 'Start the E.Mesh server with "emesh" in the EVANI.Mesh folder.'
+const serverActionHint = () => S.online ? 'The E.Mesh server has not loaded this saved model yet.' : START_SERVER
 // A readable name from a file name: 'SES-how-to-keep-apples' -> 'How to keep apples',
 // 'Screenshot 2026-12-04 135214' -> 'Screenshot, 4 Dec 2026'. The full name stays on hover.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 function niceName(raw) {
-  let n = String(raw || 'Model').replace(/\.(png|jpe?g|webp)$/i, '')
+  let n = String(raw || 'Model').replace(/\.(png|jpe?g|webp)$/i, '').replace(/^eval-/i, '')
   const shot = /^screenshot[ _-]*(\d{4})-(\d{2})-(\d{2})/i.exec(n)
   if (shot) return `Screenshot, ${Number(shot[3])} ${MONTHS[Number(shot[2]) - 1] || ''} ${shot[1]}`.trim()
   // A leading date and time stamp ('2026-12-01_2131_robot') says nothing the list's own "5 h ago" doesn't.
@@ -168,7 +171,7 @@ function renderHistory() {
     const bar = li.querySelector('.mini')
     bar.hidden = !active(m)
     bar.querySelector('i').style.width = `${Math.round((m.progress || 0) * 100)}%`
-    li.querySelector('.x').hidden = active(m)
+    li.querySelector('.x').hidden = active(m) || !canManage(m)
     frag.appendChild(li)
   }
   list.replaceChildren(frag)
@@ -333,6 +336,7 @@ function renderAnim(stats) {
 function renderActions(m) {
   const ready = !!(m && m.has_model)
   const busy = active(m)
+  const canEdit = canManage(m)
   for (const b of $$('[data-dl]')) {
     const kind = b.dataset.dl
     const file = m && m.files[dlKind(m, kind)]
@@ -346,20 +350,22 @@ function renderActions(m) {
       b.textContent = LABEL[kind]
     } else {
       const needsRig = kind === 'rigfbx' && !(m && m.files.rigged)
-      b.disabled = !ready || needsRig || (busy && !have)
+      b.disabled = !ready || needsRig || (!have && (busy || !canEdit))
       b.textContent = have ? LABEL[kind] : making ? 'Making…' : `Make ${LABEL[kind]}`
     }
     const extra = m && m.files.riglib && (kind === 'rigged' || kind === 'rigfbx') ? `, with ${pickedIds(m).length} library animation${pickedIds(m).length === 1 ? '' : 's'}` : ''
-    b.title = have ? `Download ${LABEL[kind]} (${fmtBytes(file.size)}${extra})` : b.textContent + (extra ? ` (${extra.slice(2)})` : '')
+    b.title = have ? `Download ${LABEL[kind]} (${fmtBytes(file.size)}${extra})`
+      : ready && !canEdit ? serverActionHint() : b.textContent
   }
   const rig = $('#rig')
   // Not a standing character (the server's check after making it, or a rigging that said so): grey out, calm note.
   const ch = (m && m.result && m.result.character) || {}
   const notChar = notCharacter(m)
-  rig.disabled = !ready || busy || !S.server || !S.server.blender || notChar
+  rig.disabled = !ready || busy || !canEdit || !S.server?.blender || notChar
   rig.textContent = busy && m.task === 'rig' ? `Rigging… ${Math.round(m.progress * 100)}%` : m && m.files.rigged ? 'Rig again' : 'Rig and animate'
   rig.title = notChar ? ch.reason || 'This doesn’t look like a standing character, so it can’t be rigged.'
-    : S.server && !S.server.blender ? 'Rigging needs Blender: run "emesh setup"' : 'Adds a skeleton and preset animations (for characters)'
+    : ready && !canEdit ? serverActionHint()
+      : S.server && !S.server.blender ? 'Rigging needs Blender: run "emesh setup"' : 'Adds a skeleton and preset animations (for characters)'
   const note = $('#rig-note')
   note.hidden = !notChar || busy
   note.title = notChar ? rig.title : ''
@@ -428,7 +434,8 @@ function renderLib(force = false) {
     $('#lib-work-text').title = $('#lib-work-text').textContent
     $('#lib-work-bar').style.width = `${Math.round(m.progress * 100)}%`
   }
-  const sig = JSON.stringify([m && m.id, S.libQuery, S.libCat, picked, busy, S.lib && S.lib.ready])
+  const canEdit = canManage(m)
+  const sig = JSON.stringify([m && m.id, S.libQuery, S.libCat, picked, busy, canEdit, S.lib && S.lib.ready])
   if (!force && sig === S.libSig) return
   S.libSig = sig
   if (!S.lib) {
@@ -462,7 +469,7 @@ function renderLib(force = false) {
     const x = el('button', 'x', '×')
     x.title = `Take ${clipLabel(id)} out of the downloads`
     x.setAttribute('aria-label', x.title)
-    x.disabled = busy
+    x.disabled = busy || !canEdit
     x.addEventListener('click', () => unpick(id))
     t.append(n, x)
     return t
@@ -487,7 +494,8 @@ function renderLib(force = false) {
     const d = el('span', 'd', on ? '✓ added' : c.dur ? `${c.dur < 10 ? c.dur.toFixed(1) : Math.round(c.dur)} s` : '')
     b.append(n, d, g)
     b.title = on ? `${c.name}: in the downloads; click to play it` : `${c.name} (${c.group}): fit it to this character and add it`
-    b.disabled = busy && !on
+    b.disabled = !on && (busy || !canEdit)
+    if (!on && !canEdit) b.title = serverActionHint()
     b.addEventListener('click', () => pick(c.id))
     frag.append(b)
   }
@@ -606,7 +614,11 @@ function setPending(p) {
     $('#selected-name').textContent = p.kind === 'file' ? p.file.name || 'Pasted picture' : p.pic.name
     $('#selected-name').title = $('#selected-name').textContent
   }
-  $$('.pic').forEach((el) => el.classList.toggle('on', !!(p && p.kind === 'pic' && el.dataset.path === p.pic.path)))
+  for (const el of $$('.pic')) {
+    const chosen = p?.kind === 'pic' && el.dataset.path === p.pic.path
+    el.classList.toggle('on', chosen)
+    el.setAttribute('aria-pressed', String(chosen))
+  }
   renderViews()
 }
 
@@ -768,9 +780,11 @@ async function loadPictures(autoPick) {
     const b = document.createElement('button')
     b.className = 'pic'
     b.dataset.path = pic.path
-    b.title = `${pic.folder}/${pic.name}`
-    b.innerHTML = '<img alt="" loading="lazy"><span class="nm"></span>'
-    b.querySelector('.nm').textContent = pic.name
+    b.title = pic.name
+    b.setAttribute('aria-label', pic.name)
+    b.setAttribute('aria-pressed', 'false')
+    b.innerHTML = '<span class="preview"><img alt="" loading="lazy"></span><span class="nm"></span>'
+    b.querySelector('.nm').textContent = niceName(pic.name)
     box.appendChild(b)
     Promise.resolve(T.pictureUrl(pic)).then((url) => { b.querySelector('img').src = url; b._url = url }).catch(() => {})
     b.addEventListener('click', async () => {
@@ -785,7 +799,7 @@ async function loadPictures(autoPick) {
 
 async function go() {
   const p = S.pending
-  if (!p) return
+  if (!p || !S.online) return
   $('#go').disabled = true
   msg('Sending to the graphics card…')
   try {
@@ -812,9 +826,15 @@ async function go() {
 
 // While the card is busy a new picture joins the queue: say so on the button, and name the chosen picture.
 function goWords() {
-  const busy = !!(S.server && S.server.busy)
-  $('#go').textContent = busy ? 'Add to queue' : 'Make 3D model'
-  $('#go').title = busy ? 'A model is being made now; this one waits its turn' : ''
+  const busy = !!(S.online && S.server?.busy)
+  $('#go').textContent = !S.online ? 'Start E.Mesh to make 3D' : busy ? 'Add to queue' : 'Make 3D model'
+  $('#go').title = !S.online ? START_SERVER : busy ? 'A model is being made now; this one waits its turn' : ''
+  const prompt = $('#prompt-go')
+  if (!S.promptBusy) {
+    prompt.disabled = !S.online
+    prompt.textContent = S.online ? 'Make picture, then 3D' : 'Start E.Mesh to make 3D'
+    prompt.title = S.online ? '' : START_SERVER
+  }
   const strong = $('#drop').querySelector('strong')
   if (!strong.dataset.base) strong.dataset.base = strong.textContent
   const p = S.pending
@@ -824,6 +844,7 @@ function goWords() {
 }
 
 async function promptGo() {
+  if (!S.online) return
   const text = $('#prompt').value.trim()
   if (!text) {
     msg('Describe what you want first.', true)
@@ -854,8 +875,7 @@ async function promptGo() {
     msg(code === -32007 ? 'Click the button again: Evani needs a fresh click to make a picture.' : `The picture could not be made: ${e.message}`, true)
   } finally {
     S.promptBusy = false
-    btn.disabled = false
-    btn.textContent = 'Make picture, then 3D'
+    goWords()
   }
 }
 
@@ -864,14 +884,21 @@ async function refresh() {
   const h = await T.health()
   S.online = h.ok
   S.server = h.server || S.server
-  if (h.ok) {
+  if (h.ok || inEvani) {
     try {
-      S.models = await T.listModels()
+      S.models = await T.listModels(h.ok)
     } catch (e) {
       /* keep the last list */
     }
   }
-  if (!S.selectedId && S.models.length) S.selectedId = S.models[0].id
+  if (!selected()) {
+    S.selectedId = S.models[0]?.id || null
+    if (!S.selectedId && S.loadedKey) {
+      viewer.clear()
+      $('#viewer').classList.add('no-model')
+      S.loadedKey = null
+    }
+  }
   renderStatus()
   renderHistory()
   renderSelected()

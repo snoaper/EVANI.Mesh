@@ -34,6 +34,8 @@ from .jobs import JobStore, Model, TaskQueue, _replace
 
 TAB_ID = "emesh"
 TAB_DIR = Path(".evani") / "tabs" / TAB_ID
+MODEL_DIR = TAB_DIR / "models"
+CATALOG = "saved-models.json"
 PART_BYTES = 6 * 1024 * 1024        # the tab reads files of up to 8 MB; parts stay well under
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 REQ_RE = re.compile(r"^(?P<id>[A-Za-z0-9_-]{4,40})~(?P<cmd>[a-z]{2,8})(?P<rest>(~[a-z]{1,8}=[A-Za-z0-9_.-]{0,120})*)(?P<ext>\.[A-Za-z0-9]{1,5})$")
@@ -70,15 +72,17 @@ def unb64name(value: str) -> str:
 _PARTS_CACHE: dict[tuple, list[str]] = {}
 
 
-def split_parts(path: Path) -> list[str]:
-    """Splits a file into <name>.partNNN files (only when it is too big for one tab read)."""
+def split_parts(path: Path, folder: Path | None = None) -> list[str]:
+    """Split a large file into pieces that fit through the tab's file bridge."""
     st = path.stat()
     size = st.st_size
     if size <= PART_BYTES:
         return [path.name]
-    key = (str(path), st.st_mtime_ns, size)
+    folder = folder or path.parent
+    key = (str(path), str(folder), st.st_mtime_ns, size)
     if key in _PARTS_CACHE:
         return _PARTS_CACHE[key]
+    folder.mkdir(parents=True, exist_ok=True)
     names = []
     with open(path, "rb") as f:
         i = 0
@@ -86,7 +90,7 @@ def split_parts(path: Path) -> list[str]:
             chunk = f.read(PART_BYTES)
             if not chunk:
                 break
-            part = path.with_name(f"{path.name}.part{i:03d}")
+            part = folder / f"{path.name}.part{i:03d}"
             # Compare the bytes, not only the size: a file made again (Rig again, a colour match) keeps its
             # full-size parts the same size, and a stale part would hand the tab a mix of old and new.
             if not part.exists() or part.stat().st_size != len(chunk) or part.read_bytes() != chunk:
@@ -94,25 +98,89 @@ def split_parts(path: Path) -> list[str]:
             names.append(part.name)
             i += 1
     # Parts left over from a longer earlier version.
-    while (extra := path.with_name(f"{path.name}.part{i:03d}")).exists():
+    while (extra := folder / f"{path.name}.part{i:03d}").exists():
         extra.unlink()
         i += 1
     _PARTS_CACHE[key] = names
     return names
 
 
+def read_catalog(project: Path) -> dict:
+    try:
+        catalog = json.loads((project / TAB_DIR / CATALOG).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return catalog if isinstance(catalog, dict) else {}
+
+
+def discover_project_models(store: JobStore, project: Path, extra_roots: list[str]) -> None:
+    extras = extra_roots if isinstance(extra_roots, list) else []
+    for rel in (MODEL_DIR, Path("outputs/jobs"), *extras):
+        if not isinstance(rel, (str, Path)):
+            continue
+        folder = project / rel
+        if _inside(folder, project):
+            store.discover(folder, project / MODEL_DIR)
+
+
+def model_entry(m: Model, project: Path, queue_position: int = 0) -> dict:
+    d = m.public()
+    files = {}
+    for kind, name in m.files.items():
+        if not isinstance(name, str):
+            continue
+        path = (m.path / name).resolve()
+        if not _inside(path, m.path) or not path.is_file():
+            continue
+        st = path.stat()
+        parts = [path]
+        if st.st_size > PART_BYTES and (m.state not in ("queued", "running")
+                                       or kind == "input" or kind.startswith("view")):
+            parts = tab_parts(m, path, st, project)
+        files[kind] = {"name": name, "path": path.relative_to(project).as_posix(), "size": st.st_size,
+                       "parts": [part.relative_to(project).as_posix() for part in parts]}
+    d.update(files=files, has_model="glb" in files, queue_position=queue_position)
+    return d
+
+
+def tab_parts(model: Model, path: Path, st, project: Path) -> list[Path]:
+    # Older servers split files in the job folder. Reuse those pieces when the source has
+    # not changed. Put new pieces in the tab's cache so indexing leaves job folders alone.
+    parts = []
+    for i, offset in enumerate(range(0, st.st_size, PART_BYTES)):
+        part = path.with_name(f"{path.name}.part{i:03d}")
+        try:
+            info = part.stat()
+            if (info.st_size != min(PART_BYTES, st.st_size - offset)
+                    or info.st_mtime_ns < st.st_mtime_ns or part.is_symlink()):
+                break
+        except OSError:
+            break
+        parts.append(part)
+    else:
+        return parts
+    if model.path.parent == project / MODEL_DIR:
+        cache = model.path / ".parts"
+    else:
+        cache = project / TAB_DIR / "model-parts" / model.id
+    cache /= path.parent.relative_to(model.path)
+    return [cache / name for name in split_parts(path, cache)]
+
+
 class TabBridge:
     def __init__(self, store: JobStore, tasks: TaskQueue, roots: list[Path], server_info, interval: float = 1.0,
-                 anim_queue: TaskQueue | None = None, library=None):
+                 anim_queue: TaskQueue | None = None, library=None, home: Path | None = None):
         self.store = store
         self.tasks = tasks
         self.anim_queue = anim_queue      # library animations are fitted on this queue (the CPU one)
         self.library = library            # callable -> the animation library list (animlib.json in the tab)
         self.library_written: dict[str, tuple] = {}
-        self.roots = [Path(r) for r in roots]
+        self.roots = [Path(r).resolve() for r in roots]
+        self.home = home
         self.server_info = server_info      # callable -> dict
         self.interval = interval
         self.projects: dict[str, Path] = {}  # folder key -> project path
+        self.catalog_at: dict[str, float] = {}
         self.answers: dict[str, dict] = {}   # project key -> {request id: answer}
         self.dirty: set[str] = set()
         self.last_scan = 0.0
@@ -130,7 +198,7 @@ class TabBridge:
 
     # ---------------------------------------------------------------- discovery
     def scan_projects(self) -> None:
-        found = {}
+        found = {_key(self.home): self.home} if self.home else {}
         for root in self.roots:
             try:
                 for tab in root.glob(f"*/{TAB_DIR.as_posix()}"):
@@ -139,6 +207,10 @@ class TabBridge:
                         found[_key(project)] = project
             except OSError:
                 continue
+        for key, project in found.items():
+            catalog = read_catalog(project)
+            discover_project_models(self.store, project, catalog.get("roots") or [])
+            self.catalog_at[key] = catalog.get("at", 0)
         with self.lock:
             for k, p in found.items():
                 if k not in self.projects:
@@ -147,6 +219,7 @@ class TabBridge:
             for k in list(self.projects):
                 if k not in found:
                     del self.projects[k]
+                    self.catalog_at.pop(k, None)
 
     def add_project(self, project: Path) -> None:
         tab = Path(project) / TAB_DIR
@@ -253,7 +326,7 @@ class TabBridge:
                 settings["views"] = 1 + len(views)
             name = unb64name(p.get("n", "")) or settings["prompt"] or "Picture"
             m = self.store.new_model(name, settings, source="tab:" + project.name,
-                                     base_dir=project / TAB_DIR / "models", input_ext=req["ext"], request=req["id"])
+                                     base_dir=project / MODEL_DIR, input_ext=req["ext"], request=req["id"])
             shutil.move(str(file), str(m.path / m.input))
             m.files["input"] = m.input
             for k, v in enumerate(views, start=2):
@@ -294,7 +367,7 @@ class TabBridge:
             q = self.anim_queue if self.anim_queue and m.task in self.anim_queue.tasks else self.tasks
             return {"ok": q.cancel(m.id), "model": m.id}
         if cmd == "del":
-            ok = self.store.delete(m.id)
+            ok = self.store.delete(m.id, project / MODEL_DIR)
             with self.lock:
                 self.dirty.add(_key(project))
             return {"ok": ok, "model": m.id, **({} if ok else {"error": "It is still being made."})}
@@ -307,24 +380,6 @@ class TabBridge:
                 if _inside(m.path, project):
                     self.dirty.add(key)
 
-    def model_entry(self, m: Model, project: Path) -> dict:
-        d = m.public()
-        files = {}
-        for kind, name in m.files.items():
-            path = m.path / name
-            if not path.exists():
-                continue
-            rel = path.relative_to(project).as_posix()
-            parts = [name]
-            if m.state not in ("queued", "running") or kind == "input" or kind.startswith("view"):
-                parts = split_parts(path)
-            folder = path.parent.relative_to(project).as_posix()
-            files[kind] = {"name": name, "path": rel, "size": path.stat().st_size,
-                           "parts": [f"{folder}/{x}" for x in parts]}
-        d["files"] = files
-        d["queue_position"] = self.tasks.position(m.id) or (self.anim_queue.position(m.id) if self.anim_queue else 0)
-        return d
-
     def write_status(self, key: str, project: Path) -> None:
         tab = project / TAB_DIR
         try:
@@ -335,14 +390,17 @@ class TabBridge:
         except OSError:
             return
         self.write_library(key, tab)
-        models = [self.model_entry(m, project) for m in self.store.list() if _inside(m.path, project)]
+        models = [model_entry(m, project, self.tasks.position(m.id) or
+                              (self.anim_queue.position(m.id) if self.anim_queue else 0))
+                  for m in self.store.list() if _inside(m.path, project)]
         with self.lock:
             answers = dict(self.answers.get(key, {}))
         status = {
             "server": {**self.server_info(), "alive_at": time.time()},
             "project": project.name,
             "requests": answers,
-            "models": models[:200],
+            "models": models,
+            "catalog_at": self.catalog_at.get(key, 0),
         }
         tmp = tab / "status.json.tmp"
         try:

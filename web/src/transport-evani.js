@@ -50,12 +50,22 @@ export class EvaniTransport {
     this.canUpload = false
     this.canPrompt = true
     this.status = null
+    this.saved = null
+    this.records = []
+    this.removed = new Set()
+    this.recordsAt = 0
     this.cache = new Map()
   }
 
   async init() {
     await window.evani.ready
     this.env = await window.evani.env()
+    try {
+      const file = await window.evani.files.read(`${TAB}/saved-models.json`, 'text')
+      this.saved = JSON.parse(file.text)
+    } catch (e) {
+      // The last status snapshot can still hold models in a project without an import catalog.
+    }
     const first = await this.readStatus()
     if (!first) await this.hello()
     return this.health()
@@ -91,9 +101,59 @@ export class EvaniTransport {
     return { ok: true, server: s.server }
   }
 
-  async listModels() {
-    const s = this.status || (await this.readStatus())
-    return (s && s.models) || []
+  async listModels(online) {
+    if (Date.now() - this.recordsAt > 10000) {
+      this.recordsAt = Date.now()
+      await this.readViewerRecords()
+    }
+    const live = this.status?.models || []
+    const entries = new Map()
+    if (this.saved && !(this.status?.catalog_at >= this.saved.at)) {
+      for (const model of this.saved.models) entries.set(model.id, model)
+    }
+    for (const model of live) entries.set(model.id, model)
+    for (const model of this.records) {
+      const current = entries.get(model.id)
+      const active = online && ['queued', 'running'].includes(current?.state)
+      if (!current || (!active && model.finished >= (current.finished || 0))) entries.set(model.id, model)
+    }
+    const models = Array.from(entries.values()).filter((m) => !this.removed.has(m.id))
+      .sort((a, b) => b.created - a.created)
+    if (online) return models
+    return models.flatMap((m) => {
+      if (!m.has_model) return []
+      return m.state === 'queued' || m.state === 'running' ? [{ ...m, state: 'done' }] : [m]
+    })
+  }
+
+  async readViewerRecords() {
+    const folder = `${TAB}/models`
+    try {
+      const { entries } = await window.evani.files.list(folder)
+      const ids = entries.filter((entry) => entry.type === 'folder' && /^\d{8}-\d{6}-[a-f0-9]{6}$/.test(entry.name))
+      const records = []
+      for (let start = 0; start < ids.length; start += 12) {
+        const batch = await Promise.all(ids.slice(start, start + 12).map(async ({ name }) => {
+          try {
+            const file = await window.evani.files.read(`${folder}/${name}/viewer.json`, 'text')
+            const model = JSON.parse(file.text)
+            return model.id === name && model.has_model ? model : null
+          } catch {
+            return null
+          }
+        }))
+        records.push(...batch.filter(Boolean))
+      }
+      this.records = records
+      this.removed = new Set(entries.filter((entry) => entry.name.startsWith('.removed-'))
+        .map((entry) => entry.name.slice('.removed-'.length)))
+    } catch {
+      // Older projects may have only a status snapshot or a saved-model catalog.
+    }
+  }
+
+  canManage(model) {
+    return this.status?.models?.some((m) => m.id === model.id)
   }
 
   newId() {

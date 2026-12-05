@@ -11,6 +11,7 @@ import json
 import os
 import queue
 import shutil
+import tempfile
 import threading
 import time
 import traceback
@@ -56,8 +57,9 @@ class Model:
 
 
 class JobStore:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, model_root: Path | None = None):
         self.root = Path(root).resolve()
+        self.model_root = model_root
         self.root.mkdir(parents=True, exist_ok=True)
         self.index_file = self.root / "index.json"
         self.models: dict[str, Model] = {}
@@ -73,14 +75,36 @@ class JobStore:
             dirs = []
         for d in dirs:
             try:
-                data = json.loads((Path(d) / "job.json").read_text(encoding="utf-8"))
-                known = {k: v for k, v in data.items() if k in Model.__dataclass_fields__}
-                m = Model(**known)
+                folder = Path(d)
+                if self.model_root:
+                    if (self.model_root / (".removed-" + folder.name)).exists():
+                        continue
+                    saved = self.model_root / folder.name
+                    if (saved / "job.json").is_file():
+                        folder = saved
+                m = read_job(folder)
                 if m.state == "running":
                     m.state, m.error, m.stage = "failed", "E.Mesh was closed while this ran.", "Stopped"
                 self.models[m.id] = m
             except (OSError, ValueError, TypeError):
                 continue
+
+    def discover(self, folder: Path, removed: Path | None = None) -> None:
+        """Recover saved models from a project's job folders, without replacing live jobs."""
+        for job in folder.glob("*/job.json"):
+            with self.lock:
+                if job.parent.name in self.models or (removed and (removed / (".removed-" + job.parent.name)).exists()):
+                    continue
+                try:
+                    if not job.resolve().is_relative_to(folder.resolve()):
+                        continue
+                    model = read_job(job.parent)
+                    mesh = model.path / model.files.get("glb", "")
+                    if (model.state not in ACTIVE and model.id == job.parent.name
+                            and mesh.resolve().is_relative_to(model.path.resolve()) and mesh.is_file()):
+                        self.models[model.id] = model
+                except (OSError, ValueError, TypeError):
+                    continue
 
     def save(self, m: Model) -> None:
         with self.lock:
@@ -101,7 +125,7 @@ class JobStore:
     def new_model(self, name: str, settings: dict, source: str = "web", base_dir: Path | None = None,
                   input_ext: str = ".png", request: str | None = None) -> Model:
         mid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
-        folder = (base_dir or self.root) / mid
+        folder = (base_dir or self.model_root or self.root) / mid
         folder.mkdir(parents=True, exist_ok=True)
         m = Model(id=mid, name=short_name(name) or "Untitled", dir=str(folder), source=source,
                   input="input" + input_ext, settings=settings, request=request)
@@ -110,31 +134,72 @@ class JobStore:
         self.save(m)
         return m
 
+    def copy_for_work(self, m: Model, folder: Path) -> None:
+        """Publish a complete working copy before a new task writes to a historical job."""
+        target = folder / m.id
+        with self.lock:
+            if target == m.path:
+                return
+            folder.mkdir(parents=True, exist_ok=True)
+            if not target.exists():
+                with tempfile.TemporaryDirectory(prefix=".copy-", dir=folder) as temp:
+                    work = Path(temp) / m.id
+                    work.mkdir()
+                    for entry in [m.input, *m.files.values()]:
+                        if not isinstance(entry, str):
+                            continue
+                        name = Path(entry)
+                        if name.is_absolute() or ".." in name.parts:
+                            continue
+                        src = m.path / name
+                        if src.resolve().is_relative_to(m.path.resolve()) and src.is_file():
+                            dst = work / name
+                            dst.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copyfile(src, dst)
+                    shutil.copyfile(m.path / "job.json", work / "job.json")
+                    work.rename(target)
+            m.dir = str(target)
+
     def get(self, mid: str) -> Model | None:
         return self.models.get(mid)
 
     def list(self, source: str | None = None) -> list[Model]:
-        items = [m for m in self.models.values() if source is None or m.source == source]
+        with self.lock:
+            items = [m for m in self.models.values() if source is None or m.source == source]
         return sorted(items, key=lambda m: m.created, reverse=True)
 
-    def delete(self, mid: str) -> bool:
+    def delete(self, mid: str, model_root: Path | None = None) -> bool:
         with self.lock:
             m = self.models.get(mid)
             if not m or m.state in ACTIVE:
                 return False
+            if model_root:
+                model_root.mkdir(parents=True, exist_ok=True)
+                (model_root / (".removed-" + mid)).touch()
+            if not model_root or m.path.parent == model_root:
+                shutil.rmtree(m.path, ignore_errors=True)
             del self.models[mid]
-            shutil.rmtree(m.path, ignore_errors=True)
             idx = self.index_file.with_suffix(".tmp")
             idx.write_text(json.dumps([x.dir for x in self.models.values()]), encoding="utf-8")
             _replace(idx, self.index_file)
         return True
 
 
+def read_job(folder: Path) -> Model:
+    data = json.loads((folder / "job.json").read_text(encoding="utf-8"))
+    if (not isinstance(data, dict) or data.get("id") != folder.name
+            or not isinstance(data.get("files", {}), dict)):
+        raise ValueError("Invalid job metadata")
+    known = {k: v for k, v in data.items() if k in Model.__dataclass_fields__}
+    known["dir"] = str(folder.resolve())
+    return Model(**known)
+
+
 class TaskQueue:
     """One worker thread: generate, rig and export tasks run strictly one at a time."""
 
     def __init__(self, store: JobStore, tasks: dict[str, TaskFn], cancel_hooks: dict[str, Callable[[], None]] | None = None,
-                 name: str = "emesh-gpu-queue"):
+                 name: str = "emesh-gpu-queue", prepare: Callable[[Model], None] | None = None):
         self.store = store
         self.tasks = tasks
         self.cancel_hooks = cancel_hooks or {}
@@ -142,6 +207,7 @@ class TaskQueue:
         self.current: tuple[str, str] | None = None
         self.cancelled: set[str] = set()
         self.waiting_words = "Waiting for the graphics card" if name == "emesh-gpu-queue" else "Waiting"
+        self.prepare = prepare
         self.thread = threading.Thread(target=self._run, name=name, daemon=True)
         self.thread.start()
         # Tasks that were waiting when E.Mesh last closed are queued again.
@@ -152,6 +218,8 @@ class TaskQueue:
     def submit(self, model: Model, task: str, opts: dict | None = None) -> None:
         if task not in self.tasks:
             raise ValueError(f"unknown task {task}")
+        if self.prepare:
+            self.prepare(model)
         model.task, model.state, model.progress = task, "queued", 0.0
         model.stage, model.error = self.waiting_words, None
         model.settings["_task_opts"] = opts or {}
