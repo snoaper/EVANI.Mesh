@@ -231,7 +231,7 @@ it by seed: no mesh file, no pictures, no network. Press **Convert to code** und
 
 - **Three sizes.** Low is about 100 kB, Standard 250 kB, High 500 kB. Each is fitted for the best match its bytes can
   buy; on the test robot they reach 98.7%, 99.3% and 99.5% silhouette overlap with mean colour differences (ΔE₀₀) of
-  4.3, 2.9 and 2.1 (`experiments/pure-code/RESULTS.md` has the sweeps and the other models). A simple model comes out
+  4.5, 2.9 and 2.2 (`experiments/pure-code/RESULTS.md` has the sweeps and the other models). A simple model comes out
   smaller than its limit.
 - **Seeds.** Seed 0 is the fitted model itself. Any other number is a variation: the model is split into 8 to 30
   parts, each part gets its own length, girth and a small offset within fixed ranges (0.8 to 1.25), mirrored pairs

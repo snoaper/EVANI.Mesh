@@ -285,6 +285,30 @@ What the sweeps say:
 Against the starting points on the robot: low 98.19% / 5.37 → **98.71% / 4.31**, standard 99.13% / 3.10 →
 **99.27% / 2.91**, high unchanged at **99.51% / 2.14** (its starting point came out of this experiment's own tuning).
 
+### The tiers as they ship, on four models
+
+`python tools/codegen_sweep.py <model.glb> <folder> <configs.json>` with the tiers as they stand, against the brief's
+starting points (in brackets). Bytes, silhouette IoU, mean ΔE₀₀ over the eight views.
+
+| Model | Low (100 kB) | Standard (250 kB) | High (500 kB) |
+|---|---|---|---|
+| Robot | 95,958 B · **98.65%** · **4.46** (76,912 B · 98.19% · 5.37) | 249,845 B · **99.27%** · **2.91** (99.13% · 3.11) | 499,656 B · **99.53%** · **2.16** (99.51% · 2.14) |
+| Knight | 96,259 B · **98.20%** · **4.22** (61,755 B · 96.96% · 5.77) | 249,777 B · **98.83%** · **2.97** (98.65% · 3.22) | 499,808 B · **99.31%** · **2.20** (99.19% · 2.25) |
+| Car | 97,090 B · **98.87%** · **4.42** (98.76% · 4.49) | 249,864 B · **99.44%** · **1.99** (99.36% · 2.09) | 472,089 B · **99.64%** · **1.26** (the same) |
+| Armchair | 98,619 B · **99.22%** · **1.37** (99.15% · 1.41) | 249,960 B · **99.49%** · **1.10** (99.45% · 1.12) | 499,021 B · **99.74%** · **0.87** (the same) |
+
+- The gain is largest where the starting point left bytes unused (low, on the two characters) and small where the
+  starting point already filled its limit.
+- Converting took 7 to 19 s (low), 13 to 28 s (standard) and 27 to 48 s (high) on this PC's processor while other
+  work was running.
+- Known slack: the converter stops refining once a page is within 6% of its limit, and when the front detail needs
+  fewer bytes than its share (the car at 500 kB) the rest is not handed back to the grid. Both leave a few per cent of
+  a tier unspent.
+
+Seeds: seed 0 draws the same pixels as the plain fit (checked pixel for pixel in `tests/code_ui.mjs`). Seeds 7 and 42
+of the four models are in `.evani/shots/emesh-code-convert/seeds/seeds-0-7-42-standard.png`: proportions and colours
+change, both sides stay alike, nothing tears. A re-roll takes about 150 ms in the browser.
+
 ### Parts for seeded variation: our splitter against CoACD
 
 The owner asked not to use CoACD as it is, but to build on it and say how the result compares. `codegen/parts.py`
