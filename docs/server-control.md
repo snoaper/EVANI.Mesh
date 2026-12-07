@@ -49,5 +49,4 @@ Stop still works through the mailbox.
   header, a port held by another program, install and its steps, the four verbs only; `-m gpu` adds the graphics card
   check (a child holding 1 GB on the card is gone and the memory is back after Stop).
 - `tests/server_control_state.mjs`: the tab's states from faked answers.
-- `node tests/server_control_ui.mjs [--shots]`: the tab page end to end in a hidden, muted Chrome, at 1280, 700 and
-  2560 px.
+- `node tests/server_control_ui.mjs [--shots]`: the tab page end to end in a hidden, muted Chrome, at 1280, 700, 2560, 428 and 360 px (the narrow tab's card sits right under the top bar).
