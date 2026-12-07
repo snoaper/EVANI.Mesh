@@ -4,7 +4,7 @@
   "version": "0.4.0",
   "apiVersion": 1,
   "entry": "index.html",
-  "description": "Turns pictures or words into textured 3D models with rigging and animation, and converts a finished model into one small seeded HTML program. Browse saved models with the server off. To make, rig or convert models, start the server with emesh in the EVANI.Mesh folder. Needs an NVIDIA card with 8 GB or more and 32 GB RAM.",
+  "description": "Turns pictures or words into textured 3D models with rigging and animation, and converts a model into one small seeded HTML program. Saved models open with the server off. To make models, start emesh in the EVANI.Mesh folder. Needs an NVIDIA card with 8 GB or more and 32 GB RAM.",
   "permissions": {
     "tools": [
       "resource_check"
@@ -23,7 +23,7 @@
       }
     },
     "agents": {
-      "reason": "Starts one Evani helper when you press Send to Evani.commons (it packs and checks a converted model; nothing is uploaded without your own click) or AI touch-up (it polishes the converted code; this uses tokens).",
+      "reason": "Starts one helper when you press Send to Evani.commons (packs and checks; nothing is uploaded without your click) or AI touch-up (polishes the code; uses tokens).",
       "budget": {
         "agents": 6,
         "turns": 24,

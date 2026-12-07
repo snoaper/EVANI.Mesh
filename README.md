@@ -223,6 +223,42 @@ Picking one fits it to the selected character in headless Blender (`backend/emes
 (ankle drop, pinned-foot slide). `tools/anim_sheet.py` (Blender, Workbench) draws an animation sheet of a model's clips
 for checking by eye, and `tools/shoot-library.mjs` checks the drawer on the page at 1280, 700 and 2560 px wide.
 
+### Convert to code (after a model is made)
+
+A finished model can be turned into **one small HTML program** that rebuilds it in the browser and makes variations of
+it by seed: no mesh file, no pictures, no network. Press **Convert to code** under the viewer (or `POST
+/api/models/<id>/code` with `{"tier": "standard", "seed": 0}`).
+
+- **Three sizes.** Low is about 100 kB, Standard 250 kB, High 500 kB. Each is fitted for the best match its bytes can
+  buy; on the test robot they reach 98.7%, 99.3% and 99.5% silhouette overlap with mean colour differences (ΔE₀₀) of
+  4.3, 2.9 and 2.1 (`experiments/pure-code/RESULTS.md` has the sweeps and the other models). A simple model comes out
+  smaller than its limit.
+- **Seeds.** Seed 0 is the fitted model itself. Any other number is a variation: the model is split into 8 to 30
+  parts, each part gets its own length, girth and a small offset within fixed ranges (0.8 to 1.25), mirrored pairs
+  share their numbers, and the colours shift a little within a small limit. The panel's seed box, **Re-roll** and
+  **Original** change the live preview at once; `program.html?seed=7` opens a chosen one.
+- **It runs on this PC and uses no tokens.** The fit is a short CPU job on the server's second queue (`code_job.py`
+  starts `python -m emesh.codegen`), 5 to 60 s depending on the size. Changing only the seed never fits again.
+- **Where it goes.** `code/<tier>.html` and its report `code/<tier>.json` are saved in the model's own folder under
+  `.evani/tabs/emesh/models/<id>/`, listed with the model's other files and kept the same way. **Download HTML** saves
+  a copy that opens on the seed on show.
+- **Send to Evani.commons** (in the Evani tab) starts a small Evani helper that packs the program for the Evani
+  library (the page with the library's loading screen, a picture, a README, a licence) and runs the upload check. It
+  is told not to publish. The tab then shows the picture and asks whose work it is and who may find it; only your
+  **Publish** click hands it on to Evani.App's own publish step. Packing uses a few tokens.
+- **AI touch-up** (in the Evani tab) starts a helper that polishes a copy of the program's code over a few rounds and
+  leaves it beside the program as `code/<tier>-touchup.html`; the panel then offers *Converted* and *Touched up*. This
+  is the one step that really uses tokens, and the button says so.
+
+How it works, in short: `backend/emesh/codegen/` fits a signed-distance grid, a colour palette and (from 250 kB) a
+front-detail field to the GLB, reuses the model's mirror symmetry, and packs them as 7-bit text into a page with a
+20 kB runtime (`runtime.js`, minified into `page.min.js` by `node tools/build-codegen.mjs`). The parts for the seeds
+come from `parts.py`: pieces cut where the local thickness changes, folded on the mirror plane and joined where a
+joint is wide. It builds on the ideas of CoACD (MIT, notice in `codegen/LICENSE-COACD.txt`), which can be used in
+its place for comparison (`tools/codegen_parts.py --methods auto,coacd,coacd-plain`) but is not installed by setup:
+it takes minutes a model where ours takes a second. `tools/codegen_sweep.py` converts a model with several settings
+and scores each against the original in a hidden browser.
+
 ### How the Evani tab reaches the server
 
 Evani.App's custom tabs run sandboxed and **may not connect to a server on this computer**: localhost is refused
@@ -313,6 +349,10 @@ harness serves its page under the same rules, so such a break shows there too.
 `tests/test_multiview.py` checks the several-pictures maths against TRELLIS.2's own flow sampler (one pass per
 picture, averaged, then guidance) and the upload, inbox and tab-mailbox routes. `node tests/multiview_ui.mjs` drives
 *Other angles* on the web page and in the tab harness with the stand-in engine, at 1280, 700 and 2560 px wide.
+`tests/test_codegen.py` covers Convert to code without a browser (the packed text, the byte limit, seeds, the part
+split, the server job, the HTTP API and the mailbox); `node tests/code_ui.mjs [model.glb] [--shots]` drives it on the web
+page and in the tab harness: live preview, seed 0 equal to the saved program pixel for pixel, download, the library
+and touch-up hand-offs with stand-in helpers, at 1280, 700 and 2560 px wide.
 `tools/shoot.mjs` and `tools/shoot-states.mjs` take the hidden, muted pictures used for review.
 `tools/compare-models.mjs <out.png> "<label>=<model.glb>[@<degrees>]" ...` draws several models side by side from the
 same camera (textured and clay).
@@ -325,6 +365,7 @@ setup/setup.py        card check, environment, weights, Blender
 backend/emesh/        server.py (API + page), jobs.py (history + one-at-a-time queue), tab_bridge.py (the tab's mailbox),
                       engines/ (TRELLIS.2 worker, stand-in), export.py (GLB checks, OBJ, FBX), rig/ (pose finder + rigging),
                       blender/ (headless Blender scripts)
+                      codegen/ (Convert to code: fit, parts, seeds, the program's runtime), code_job.py (its server job)
 web/                  the page (index.html, style.css, src/*.js -> dist/emesh.js via `npm run build`)
 tab/                  the Evani tab's page (`npm run build:tab`)
 tests/                quick tests, GPU and Blender tests, tab harness

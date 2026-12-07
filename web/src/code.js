@@ -75,7 +75,7 @@ export function commonsBrief({ name, file, bytes, tier, seed, folder }) {
     '',
     `1. Make the folder ${folder}/ in this project (clear what an earlier run left in it) with exactly these files:`,
     '   - index.html: a copy of the file with one line added: <script src="evani-loader.js"></script> as the first thing inside its <head>. Change nothing else in it: never the data block (<script type="application/octet-stream" id="d">), the "const FIT=" line or the code.',
-    `   - evani-loader.js: downloaded from https://evani.app/evani-loader.js, with only its title line changed (var EVANI_BIOME_TITLE = '${name.replace(/['\\]/g, '')}';).`,
+    `   - evani-loader.js: the Evani loading screen, downloaded from the address the rules of evani_publish give for it, with only its title line changed (var EVANI_BIOME_TITLE = '${name.replace(/['\\]/g, '')}';).`,
     '   - preview.png: a real picture of the page drawn by html_preview (1024 x 1024, the model filling the frame, the loading screen gone).',
     '   - README.md: what it is (a seeded program made with E.Mesh, one offline HTML file), how to look and fly, how to use the Seed box and index.html?seed=7.',
     '   - LICENSE: the MIT licence text.',
