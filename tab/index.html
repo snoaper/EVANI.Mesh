@@ -144,6 +144,10 @@
         <button class="btn" data-dl="rigfbx" disabled>Animated FBX</button>
         <span class="rig-note" id="rig-note" hidden>Not a character, so it can’t be rigged</span>
       </div>
+      <div class="act-group">
+        <span class="act-title">Code</span>
+        <button class="btn accent" id="code-open" aria-pressed="false" aria-controls="code" disabled>Convert to code</button>
+      </div>
       <div class="msg" id="msg" role="status"></div>
     </div>
   </main>
@@ -152,6 +156,68 @@
     <div class="hist-head"><h2>Your models</h2><span id="hist-count"></span></div>
     <ol class="hist" id="hist"></ol>
   </aside>
+  <section class="code" id="code" aria-label="Convert to code" hidden>
+    <div class="code-head">
+      <h2>Convert to code</h2>
+      <div class="seg small code-tier" id="code-tier" role="tablist" aria-label="Quality"></div>
+      <span class="code-seed" id="code-seed-box">
+        <label for="code-seed">Seed</label>
+        <input id="code-seed" type="number" min="0" max="4294967295" step="1" value="0" disabled>
+        <button class="chip" id="code-roll" type="button" title="Another variation: a new random seed" disabled>Re-roll</button>
+        <button class="chip" id="code-zero" type="button" title="Seed 0: the model itself" disabled>Original</button>
+      </span>
+      <button class="x code-close" id="code-close" type="button" title="Back to the 3D model" aria-label="Close Convert to code">&times;</button>
+    </div>
+    <div class="code-stage" id="code-stage">
+      <div class="code-card" id="code-card">
+        <p id="code-words"></p>
+        <div class="bar" id="code-bar-box" hidden><div class="bar-fill" id="code-bar"></div></div>
+        <div class="code-card-row">
+          <button class="btn primary" id="code-go" type="button">Convert</button>
+          <button class="link" id="code-cancel" type="button" hidden>Cancel</button>
+        </div>
+      </div>
+    </div>
+    <div class="code-helper" id="code-helper" hidden>
+      <img id="code-helper-preview" alt="The preview picture packed for the Evani library" hidden>
+      <div class="code-helper-text">
+        <span id="code-helper-words" role="status"></span>
+        <div class="code-publish" id="code-publish-box" hidden>
+          <span class="code-pick"><label for="code-origin">Whose work is it?</label>
+          <select id="code-origin"><option value="own">My own work</option><option value="other">Someone else&rsquo;s MIT work</option></select></span>
+          <span class="code-origin-more" id="code-origin-more" hidden>
+            <input id="code-origin-source" type="url" placeholder="Its web link (https://…)" aria-label="The original's web link">
+            <input id="code-origin-author" type="text" maxlength="120" placeholder="Its author" aria-label="The original's author">
+          </span>
+          <span class="code-pick"><label for="code-visibility">Who may find it?</label>
+          <select id="code-visibility"><option value="public">Everyone</option><option value="private">Only me</option></select></span>
+          <button class="btn primary" id="code-publish" type="button" title="Your click is the go-ahead: Evani.App then uploads it to the Evani library (or first shows its own card, if you have that switched on)">Publish</button>
+        </div>
+        <button class="link" id="code-helper-chat" type="button">Open the helper&rsquo;s chat</button>
+      </div>
+    </div>
+    <div class="code-ask" id="code-ask" hidden>
+      <span id="code-ask-words"></span>
+      <span class="code-ask-row">
+        <button class="btn primary" id="code-ask-go" type="button">Start</button>
+        <button class="btn" id="code-ask-no" type="button">Not now</button>
+      </span>
+    </div>
+    <div class="code-foot">
+      <span class="code-info" id="code-info"></span>
+      <div class="seg small" id="code-variant" aria-label="Which version" hidden>
+        <button class="seg-btn on" data-v="fit" type="button">Converted</button>
+        <button class="seg-btn" data-v="touch" type="button">Touched up</button>
+      </div>
+      <button class="btn" id="code-save" type="button" title="Save the program as one HTML file, opening on this seed" disabled>Download HTML</button>
+      <button class="link" id="code-again" type="button" title="Fit this quality again from the model" hidden>Convert again</button>
+      <span class="code-ai">
+        <button class="btn" id="code-commons" type="button" data-title="Pack it for the Evani library. You see a preview first; nothing is uploaded until you press Publish yourself. Packing uses a few tokens." disabled>Send to Evani.commons</button>
+        <button class="btn" id="code-touch" type="button" data-title="Evani&rsquo;s AI polishes the program&rsquo;s code over a few rounds. The only step here that really uses tokens." disabled>AI touch-up <span class="tok">uses tokens</span></button>
+      </span>
+    </div>
+    <p class="code-note">Converting, seeds and this preview run on this PC and use no tokens. Only Send to Evani.commons and AI touch-up start an AI helper.</p>
+  </section>
 </div>
 <script src="emesh.js"></script>
 </body>

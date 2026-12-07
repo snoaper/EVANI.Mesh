@@ -5,7 +5,7 @@
   "description": "Builds the E.Mesh viewer bundle (three.js) used by the web page and the Evani tab.",
   "type": "module",
   "scripts": {
-    "build": "esbuild web/src/main.js --bundle --format=iife --minify --target=es2020 --legal-comments=external --outfile=web/dist/emesh.js",
+    "build": "esbuild web/src/main.js --bundle --format=iife --minify --target=es2020 --legal-comments=external --define:REFERENCE=false --outfile=web/dist/emesh.js",
     "validate": "node tests/validate_glb.mjs",
     "build:tab": "node tools/build-tab.mjs",
     "test:textures": "node tests/tab_textures.mjs"

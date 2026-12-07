@@ -53,24 +53,44 @@ def convert(source, output, tier: str = DEFAULT_TIER, seed: int = 0, title: str 
         parts = split(scene, symmetry, rig=rig, seed=o.seed)
         report_parts = parts.report
 
-    resolution = o.resolution
-    fit = None
-    for attempt in range(5):
-        step = lambda p, words, a=attempt: say(.15 + .6 * min(1.0, (a + p) / 2), words)
+    # Find the finest grid whose program fits the byte limit. The tier's resolution is a first guess: a fit
+    # that leaves room is made finer (up to the tier's cap), one that is too big coarser. Surface data grows
+    # with the square of the resolution; the runtime and the part table do not grow at all.
+    # With front detail, a share of the bytes is kept for it; without, the fit may use them all.
+    room = limit * (1 - o.detail_share if o.detail else 1.0)
+    cap = max(o.resolution, int(TIERS[tier].get("finest", o.resolution))) if "resolution" not in (overrides or {}) \
+        else o.resolution
+    resolution, best, too_big = o.resolution, None, None
+    variation_stream = None
+    for attempt in range(7):
+        step = lambda p, words, a=attempt: say(.15 + .6 * min(1.0, (a + p) / 3), words)
         fit = fit_model(scene, replace(o, resolution=resolution), step, symmetry)
         streams, spec = list(fit.streams), dict(fit.spec)
         if vary:
-            vspec, vdata = pack_variation(parts, fit)
-            vspec["blob"] = len(streams)
+            if variation_stream is None:
+                variation_stream = pack_variation(parts, fit)
+            vspec = dict(variation_stream[0], blob=len(streams))
             spec["vary"] = vspec
-            streams.append(vdata)
+            streams.append(variation_stream[1])
         used = emit.size(spec, streams, title, seed)
-        # With front detail, keep a share of the bytes for it; without, the fit may use them all.
-        room = limit * (.78 if o.detail else 1.0)
-        if used <= room or resolution <= 24:
-            break
-        # Surface data grows with the square of the resolution.
-        resolution = max(24, min(resolution - 2, int(resolution * np.sqrt(room / used) * .985)))
+        fixed = emit.size(spec, [b""] * len(streams), title, seed) + (len(streams[-1]) * 8 // 7 if vary else 0)
+        scale = float(np.sqrt(max(room - fixed, 1) / max(used - fixed, 1)))
+        if used <= room:
+            best = (resolution, fit, spec, streams)
+            finer = min(cap, (too_big or cap + 1) - 1, int(resolution * scale * .985))
+            if used >= room * .94 or finer <= resolution + 1 or attempt >= 5:
+                break
+            resolution = finer
+        else:
+            too_big = resolution
+            if resolution <= 24:
+                break
+            coarser = max(24, min(resolution - 2, int(resolution * scale * .985)))
+            if best and coarser <= best[0]:
+                break
+            resolution = coarser
+    if best:
+        resolution, fit, spec, streams = best
     fit.spec, fit.streams = spec, streams
     detail_bytes = 0
     if o.detail:

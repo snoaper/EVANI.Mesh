@@ -8,3 +8,5 @@ experiments/pure-code/robot-250.html text eol=lf
 experiments/pure-code/robot-500.html text eol=lf
 experiments/pure-code/robot-250-sym.html text eol=lf
 experiments/pure-code/robot-500-sym.html text eol=lf
+backend/emesh/codegen/page.min.js text eol=lf
+backend/emesh/codegen/template.html text eol=lf

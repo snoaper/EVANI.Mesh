@@ -78,6 +78,8 @@ export class HttpTransport {
   rig(model, preset) { return this.post(`/api/models/${model.id}/rig`, { preset }) }
   exportFormat(model, format) { return this.post(`/api/models/${model.id}/export`, { format }) }
   cancel(model) { return this.post(`/api/models/${model.id}/cancel`) }
+  // Convert to code: fit this tier's program, or (when it is there and refit is off) just open it on another seed.
+  code(model, tier, seed, refit = false) { return this.post(`/api/models/${model.id}/code`, { tier, seed, refit }) }
   async remove(model) { return json(await fetch(this.base + `/api/models/${model.id}`, { method: 'DELETE' })) }
 
   async loadFile(model, kind) {
@@ -86,6 +88,20 @@ export class HttpTransport {
     const res = await fetch(this.base + f.url, { cache: 'no-store' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return res.arrayBuffer()
+  }
+
+  async loadText(model, kind) {
+    return new TextDecoder().decode(await this.loadFile(model, kind))
+  }
+
+  async saveText(name, text, mime = 'text/html') {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([text], { type: mime }))
+    a.download = name
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000)
   }
 
   async thumbUrl(model) {

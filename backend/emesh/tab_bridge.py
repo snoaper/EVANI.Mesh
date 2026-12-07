@@ -7,7 +7,8 @@ the open project's files and copy a project file into their own folder, .evani/t
                   <project>/.evani/tabs/emesh/requests/ under a name that carries the request:
                       <request id>~<command>~key=value~key=value.<ext>
                   commands: gen (the file is the picture), rig, exp, cancel, del, hello,
-                  anim (j=<model>, a=<library clip ids, '.'-separated>, r=<ids to take out>)
+                  anim (j=<model>, a=<library clip ids, '.'-separated>, r=<ids to take out>),
+                  code (j=<model>, t=<low|standard|high>, s=<seed>, r=1 to fit again): Convert to code
                   Several pictures of one object: the tab first copies each extra picture as
                       <request id>~view~i=<2..4>.<ext>
                   then the gen request with ~v=<how many extra>; the server waits for them, then moves
@@ -30,6 +31,7 @@ import time
 import traceback
 from pathlib import Path
 
+from . import code_job
 from .jobs import JobStore, Model, TaskQueue, _replace
 
 TAB_ID = "emesh"
@@ -363,6 +365,12 @@ class TabBridge:
                 return {"ok": False, "error": "Pick an animation."}
             self.anim_queue.submit(m, "anim", {"add": add, "remove": remove})
             return {"ok": True, "model": m.id}
+        if cmd == "code":
+            answer = code_job.ask(self.store, self.anim_queue, m, p.get("t") or code_job.DEFAULT_TIER, p.get("s", "0"),
+                                  refit=p.get("r") == "1")
+            if not answer["ok"]:
+                return {"ok": False, "error": answer["error"]}
+            return {"ok": True, "model": m.id, "queued": answer["queued"]}
         if cmd == "cancel":
             q = self.anim_queue if self.anim_queue and m.task in self.anim_queue.tasks else self.tasks
             return {"ok": q.cancel(m.id), "model": m.id}

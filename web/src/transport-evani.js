@@ -281,6 +281,23 @@ export class EvaniTransport {
     return this.modelCommand('anim', model, { ...(add.length ? { a: add.join('.') } : {}), ...(remove.length ? { r: remove.join('.') } : {}) })
   }
 
+  // Convert to code: fit this tier's program, or (when it is there and refit is off) just open it on another seed.
+  code(model, tier, seed, refit = false) {
+    return this.modelCommand('code', model, { t: tier, s: String(seed >>> 0), ...(refit ? { r: '1' } : {}) })
+  }
+
+  async loadText(model, kind) {
+    return new TextDecoder().decode(await this.loadFile(model, kind))
+  }
+
+  async readText(path) {
+    return (await window.evani.files.read(path, 'text')).text
+  }
+
+  saveText(name, text, mime = 'text/html') {
+    return window.evani.files.save({ name, data: new Blob([text], { type: mime }), mime })
+  }
+
   rig(model, preset) { return this.modelCommand('rig', model, { a: preset }) }
   exportFormat(model, format) { return this.modelCommand('exp', model, { f: format }) }
   cancel(model) { return this.modelCommand('cancel', model, {}) }

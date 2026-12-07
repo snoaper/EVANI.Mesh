@@ -228,3 +228,100 @@ A separate two-node fixture with a translated part and vertex colours converted 
 Signed-distance primitive code is compact for regular geometry. An implicit field can fit irregular parts at a range of resolutions and lets the browser create fresh geometry. This experiment fits a grid of signed distance coefficients, sparsifies it around sign changes and extracts a surface with averaged edge crossings. [Inigo Quilez, Distance Functions](https://iquilezles.org/articles/distfunctions/) · [Kazhdan, Bolitho and Hoppe, Poisson Surface Reconstruction](https://www.cs.jhu.edu/~misha/MyPapers/SGP06.pdf)
 
 The previous exact-copy experiment produced a 20.3 MB WASM with the source asset data inside it. Draco is shipped under Apache 2.0 and likewise encodes existing mesh connectivity and attributes for playback. The Evani library search returned no comparable Code Pack. [Previous pipeline results](../meshy-wasm-pipeline/RESULTS.md) · [Google Draco repository](https://github.com/google/draco)
+
+## Convert to code in E.Mesh: quality tiers, seeds and parts (December 2026)
+
+The experiment above became `backend/emesh/codegen/` (see the README, "Convert to code"). This section records how its
+three tiers were tuned and how its part splitter compares with CoACD. Everything was measured with
+`tools/codegen_sweep.py` (eight views, 416 px, the same shader on both sides, `score.py` from this folder) and
+`tools/codegen_parts.py`.
+
+### What changed in the container
+
+- Data is packed as 7-bit text (8/7 overhead) where base85 cost 5/4, and the runtime is minified to 20.6 kB. For the
+  same fit the page is about 7 kB smaller than this experiment's.
+- Every page now carries the seeded variation (about 3 kB for the part table, colour roles and label grid) and a free
+  flying camera (0.8 kB), so a tier's bytes buy a little less surface than a plain fit of the same size.
+- The runtime stays plain JavaScript in the page. Packing it into the data block would save about 11 kB a file, but
+  decoding and running code from data is the pattern upload checks refuse.
+
+### Quality tiers: sweeps on the robot
+
+The brief's starting points were low (grid 128, palette 96, no front detail), standard (grid 205, palette 176) and high
+(grid 308, palette 256, front detail). "Levels" is the number of distance levels per cell on the surface.
+
+| Tier | Setting tried | Bytes | Grid | IoU | Mean ΔE₀₀ | Pixels < 2 | Front ΔE₀₀ |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Low | starting point (grid capped at 128, palette 96, 18 levels) | 76,132 | 128 | 98.19% | 5.37 | 38.2% | 6.41 |
+| Low | grid free to fill the limit | 98,835 | 152 | 98.61% | 4.77 | 41.0% | 5.82 |
+| Low | + front detail, 15% of the bytes | 99,949 | 128 | 98.19% | 5.05 | 39.1% | 5.35 |
+| Low | 12 levels, palette 192 | 96,072 | 147 | 98.63% | 4.54 | 48.0% | 5.60 |
+| Low | 12 levels, palette 192, front detail 10% | 99,992 | 139 | 98.47% | 4.77 | 44.7% | 5.66 |
+| Low | **8 levels, palette 192 (chosen)** | 99,174 | 156 | **98.71%** | **4.31** | 49.5% | 5.27 |
+| Low | 6 levels, palette 192 | 98,997 | 165 | 98.19% | 4.51 | 47.9% | 5.40 |
+| Standard | starting point (grid 205, palette 176, 18 levels, detail 22%) | 249,563 | 205 | 99.13% | 3.10 | 60.0% | 3.04 |
+| Standard | 8 levels, palette 256, no front detail | 247,795 | 274 | 99.20% | 2.90 | 60.5% | 3.44 |
+| Standard | 8 levels, palette 256, detail 20% | 249,851 | 237 | 99.19% | 2.89 | 62.3% | 3.00 |
+| Standard | **12 levels, palette 256, detail 20% (chosen)** | 249,845 | 230 | **99.27%** | 2.91 | 61.4% | 3.09 |
+| Standard | 12 levels, palette 256, detail 26% | 249,717 | 220 | 99.19% | 2.91 | 62.4% | 3.04 |
+| High | **starting point (grid 308, 14 levels, detail 22%): kept** | 499,341 | 308 | **99.51%** | **2.14** | 73.1% | 1.99 |
+| High | 8 levels, no front detail | 483,149 | 404 | 99.46% | 2.42 | 65.5% | 2.81 |
+| High | 8 levels, detail 25% | 499,193 | 348 | 99.39% | 2.25 | 71.2% | 2.12 |
+| High | 14 levels, detail 25% | 499,704 | 319 | 99.52% | 2.16 | 71.8% | 2.05 |
+
+What the sweeps say:
+
+- **Let the byte limit set the grid.** The low starting point left a quarter of its bytes unused. The converter now takes
+  the tier's grid as a first guess and makes it finer or coarser until the page just fits (`convert()` in
+  `codegen/__init__.py`), so a simple model is not padded and a detailed one is not cut short.
+- **Fewer distance levels, finer grid, at the small sizes.** 8 levels at 100 kB and 12 at 250 kB beat 18; at 500 kB the
+  grid is already fine and 14 levels win. 6 levels start to cost outline.
+- **A full palette is nearly free** (palette 192 or 256 against 96: about 1.5 kB for 0.1 to 0.2 ΔE).
+- **Front detail does not pay at 100 kB.** The same bytes spent on a finer grid give a better outline and a lower mean
+  ΔE over the eight views; front detail only wins in the front view. From 250 kB on it pays, with about a fifth of the
+  bytes; more than that trades outline for front colour.
+- A mirror tolerance of 3 steps beat 5 and 8 at every size.
+
+Against the starting points on the robot: low 98.19% / 5.37 → **98.71% / 4.31**, standard 99.13% / 3.10 →
+**99.27% / 2.91**, high unchanged at **99.51% / 2.14** (its starting point came out of this experiment's own tuning).
+
+### Parts for seeded variation: our splitter against CoACD
+
+The owner asked not to use CoACD as it is, but to build on it and say how the result compares. `codegen/parts.py`
+cuts the solid where its local thickness changes, folds the pieces on the model's mirror plane (so the two sides are
+cut alike and become tied pairs), and joins pieces whose joint is wide compared with the pieces themselves. The same
+fold and join also run on CoACD's convex pieces (`method="coacd"`), and CoACD's pieces as they come are
+`method="coacd-plain"`. CoACD (MIT, its notice is `codegen/LICENSE-COACD.txt`) is optional and not installed by setup.
+
+| Model | Method | Parts | Mirrored pairs | Mirror match | Sides drift apart (‰ of size) | Stretch p99 | Variation kept | Seconds |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Robot | CoACD as it is | 43 | 0 | 0.907 | 28.2 | 1.44 | 100% | 182 |
+| Robot | CoACD + our fold and join | 26 | 10 | 0.999 | 0.2 | 1.35 | 80% | 182 |
+| Robot | **ours** | 24 | 8 | 0.999 | 0.2 | 1.24 | 100% | 0.4 |
+| Knight | CoACD as it is | 31 | 0 | 0.980 | 22.6 | 1.24 | 100% | 179 |
+| Knight | CoACD + our fold and join | 17 | 5 | 1.000 | 0.0 | 1.24 | 100% | 180 |
+| Knight | **ours** | 27 | 10 | 1.000 | 0.0 | 1.27 | 100% | 0.5 |
+| Car | CoACD as it is | 64 | 0 | 0.874 | 22.9 | 1.43 | 80% | 572 |
+| Car | CoACD + our fold and join | 30 | 8 | 1.000 | 0.0 | 1.43 | 80% | 572 |
+| Car | **ours** | 12 | 3 | 1.000 | 0.0 | 1.36 | 100% | 0.5 |
+| Armchair | CoACD as it is | 60 | 0 | 0.978 | 28.1 | 1.45 | 80% | 749 |
+| Armchair | CoACD + our fold and join | 17 | 6 | 1.000 | 0.0 | 1.40 | 100% | 750 |
+| Armchair | **ours** | 14 | 6 | 1.000 | 0.0 | 1.34 | 41% | 1.1 |
+
+- *Mirror match*: share of the solid whose mirror image lies in the matching part. *Sides drift apart*: over five
+  seeds, how far a point ends up from the mirror image of its mirror point: at 23 to 28 thousandths of the model's
+  size a variant is visibly lopsided; at 0 it stays symmetric. *Stretch p99*: how much a short step on the surface is
+  stretched (the parts' own range is 0.8 to 1.25). *Variation kept*: `vary.calm()` turns the whole variation down for
+  a model until stretch stays under 1.5 and folds under 0.2%.
+- **Plain CoACD is the wrong tool on its own**: 31 to 64 parts where 8 to 30 are wanted, no pairs, lopsided variants,
+  and 3 to 12 minutes a model.
+- **Our fold and join fix that for either kind of piece.** On CoACD's pieces they give the cleanest cuts by eye (the
+  armchair becomes seat, back, arms and legs: `.evani/shots/emesh-code-convert/parts/`), but still cost CoACD's minutes.
+- **Our own pieces are the default**: the same part count, pairs and symmetry in about a second. Their weak spot is
+  nested shapes: the armchair's cushions sit inside its frame, so its variation is turned down to 41% (scales of about
+  0.91 to 1.10). The car keeps its three wheel pairs.
+- A rigged character's bones can also be the parts (`rig=`). They scored a little worse than the thickness split
+  (mirror match 0.95 to 0.97, sides 2 to 8 thousandths apart, and a horse stretched to 2.0), so the job does not use
+  them by default.
+- Smoothing the move field four times instead of twice lowered stretch on every test model (boat 1.69 → 1.54,
+  cottage 1.57 → 1.45, chest 1.53 → 1.44, car 1.45 → 1.36).

@@ -3,6 +3,7 @@ import { Viewer } from './viewer.js'
 import { HttpTransport } from './transport-http.js'
 import { EvaniTransport } from './transport-evani.js'
 import { checkTab } from './hardware.js'
+import { CodePanel } from './code.js'
 
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => Array.from(document.querySelectorAll(s))
@@ -44,6 +45,7 @@ const EXPORT_OF = { obj: 'obj', fbx: 'fbx', rigfbx: 'rigfbx' }
 const LABEL = { glb: 'GLB', obj: 'OBJ', fbx: 'FBX', rigged: 'Animated GLB', rigfbx: 'Animated FBX' }
 
 let viewer = null
+let codePanel = null // "Convert to code" (code.js)
 
 function msg(text, bad = false) {
   const el = $('#msg')
@@ -97,6 +99,7 @@ function taskWords(m) {
   if (m.task === 'rig') return 'Rigging'
   if (m.task === 'export') return 'Exporting'
   if (m.task === 'anim') return 'Adding animations'
+  if (m.task === 'code') return 'Converting to code'
   return 'Making the 3D model'
 }
 
@@ -159,10 +162,10 @@ function renderHistory() {
     li.querySelector('.n').title = m.name
     const s = li.querySelector('.s')
     let line = ''
-    if (m.state === 'queued') line = m.queue_position > 1 ? `Waiting (${m.queue_position} in line)` : m.task === 'anim' ? 'Waiting' : 'Waiting for the graphics card'
+    if (m.state === 'queued') line = m.queue_position > 1 ? `Waiting (${m.queue_position} in line)` : m.task === 'anim' || m.task === 'code' ? 'Waiting' : 'Waiting for the graphics card'
     else if (m.state === 'running') line = `${m.stage || taskWords(m)}: ${Math.round(m.progress * 100)}%` // the overlay's words
     else if (rigRefused(m)) line = `Ready · ${ago(m.finished || m.created)}`
-    else if (m.state === 'failed') line = m.has_model ? `${m.task === 'rig' ? 'Rigging' : m.task === 'anim' ? 'Animation' : 'Export'} failed` : 'Failed'
+    else if (m.state === 'failed') line = m.has_model ? `${m.task === 'rig' ? 'Rigging' : m.task === 'anim' ? 'Animation' : m.task === 'code' ? 'Converting to code' : 'Export'} failed` : 'Failed'
     else if (m.state === 'cancelled') line = m.has_model ? 'Ready' : 'Cancelled'
     else line = `${m.files.rigged ? 'Animated' : 'Ready'}${(m.settings && m.settings.views) > 1 ? ` · ${m.settings.views} pictures` : ''} · ${ago(m.finished || m.created)}`
     s.textContent = line
@@ -209,6 +212,7 @@ async function removeModel(id, btn) {
 
 // ------------------------------------------------------------------ selection and viewer
 function select(id) {
+  if (id !== S.selectedId && codePanel) codePanel.modelChanged()
   S.selectedId = id
   S.loadedKey = null
   renderHistory()
@@ -369,7 +373,8 @@ function renderActions(m) {
   const note = $('#rig-note')
   note.hidden = !notChar || busy
   note.title = notChar ? rig.title : ''
-  if (m && m.state === 'failed' && m.has_model && m.error && !rigRefused(m)) msg(`${m.task === 'rig' ? 'Rigging' : m.task === 'anim' ? 'Adding the animation' : 'Export'} failed: ${m.error}`, true)
+  if (m && m.state === 'failed' && m.has_model && m.error && !rigRefused(m)) msg(`${m.task === 'rig' ? 'Rigging' : m.task === 'anim' ? 'Adding the animation' : m.task === 'code' ? 'Converting to code' : 'Export'} failed: ${m.error}`, true)
+  if (codePanel) codePanel.render()
 }
 
 // ------------------------------------------------------------------ animation library
@@ -1097,7 +1102,8 @@ async function hardwareGate() {
 
 async function openApp() {
   viewer = new Viewer($('#viewer'), {})
-  window.__emesh = { ...(window.__emesh || {}), viewer, state: S, transport: T } // for headless checks
+  codePanel = new CodePanel({ $, T, S, inEvani, selected, active, canManage, msg, refresh, niceName, slug })
+  window.__emesh = { ...(window.__emesh || {}), viewer, state: S, transport: T, code: codePanel } // for headless checks
   await refresh()
   loadPictures()
   setInterval(refresh, 1500)

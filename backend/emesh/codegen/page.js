@@ -20,7 +20,7 @@ window.modelReady=display(document.querySelector('canvas'),FIT,$('d').textConten
     $('zero').onclick=()=>set(0);
     $('bar').hidden=false;
   }
-  status.textContent='Drag or use arrow keys to rotate · Scroll to zoom';
+  status.textContent='Drag or arrow keys to look · W A S D, Q, E to fly · Scroll to zoom';
   return view;
 },error=>{
   status.textContent=error.message;

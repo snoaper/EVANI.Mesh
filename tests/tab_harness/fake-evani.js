@@ -11,6 +11,16 @@
   }
   const handlers = {}
   window.__fakeEvani = { saved: [], generated: [], tools: [] }
+  // AI helpers (Convert to code hands work to them): nothing is started, every call is only recorded.
+  // A test ends a helper's turn with window.__fakeEvani.finish(agentId, text).
+  const store = {}
+  const agents = []
+  Object.assign(window.__fakeEvani, { runs: [], agents, sent: [], opened: [], savedText: [],
+    finish(agentId, text) {
+      const a = agents.find((x) => x.agentId === agentId)
+      if (a) { a.state = 'done'; a.result = { text } }
+      for (const fn of handlers.agent || []) fn({ agentId, type: 'result', result: { turn: 1, how: 'end', text, untrusted: true } })
+    } })
   // Fake PCs for the hardware gate, picked with ?hw=<name> on the page address (default: this PC's own reading).
   const GPU = (name, used, total) => `GPU: 1% busy (${name}); video memory ${used} GB of ${total} GB used. Headroom to the budget: 79 points.`
   const RAM = (total) => `RAM: 12.0 GB used of ${total} GB (40%). Free: 20.0 GB. Headroom to the budget: 10.0 GB.`
@@ -48,9 +58,28 @@
       save: async ({ name, data }) => {
         const size = data && data.size ? data.size : String(data).length
         window.__fakeEvani.saved.push({ name, size })
+        if (data && data.text && /\.html$/.test(name)) window.__fakeEvani.savedText.push({ name, text: await data.text() })
         return { saved: true, name }
       },
     },
+    storage: {
+      get: async (key) => (key in store ? JSON.parse(store[key]) : null),
+      set: async (key, value) => { if (value === null) delete store[key]; else store[key] = JSON.stringify(value) },
+      keys: async () => Object.keys(store),
+    },
+    run: { start: async (opts) => { window.__fakeEvani.runs.push(opts || {}); return { run: 'run-' + window.__fakeEvani.runs.length, accounts: [] } }, end: async () => ({ ended: true }) },
+    agents: {
+      start: async (spec) => {
+        const agent = { agentId: 'agent-' + (agents.length + 1), state: 'working', ...spec }
+        agents.push(agent)
+        return { agentId: agent.agentId, state: 'working' }
+      },
+      list: async () => ({ agents: agents.map((a) => ({ agentId: a.agentId, title: a.title, state: a.state, result: a.result })) }),
+      status: async (id) => agents.find((a) => a.agentId === id),
+      send: async (id, text) => { window.__fakeEvani.sent.push({ id, text }); const a = agents.find((x) => x.agentId === id); if (a) a.state = 'working'; return {} },
+      stop: async () => ({}),
+    },
+    threads: { open: async (id) => { window.__fakeEvani.opened.push(id) } },
     images: {
       generate: async ({ prompt }) => {
         window.__fakeEvani.generated.push(prompt)

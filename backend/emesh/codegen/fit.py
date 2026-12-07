@@ -622,6 +622,7 @@ class Options:
     mirror_tolerance: int = 0        # rounding allowed on mirrored crossing distances, in quantization steps
     detail: bool = False             # fit the +Z detail field into whatever the byte budget leaves
     detail_resolution: int = 256
+    detail_share: float = .22        # share of the byte budget kept back for the detail field
     detail_chroma: bool = True
     detail_focus: list = dc_field(default_factory=list)
 

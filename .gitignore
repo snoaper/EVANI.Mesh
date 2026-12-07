@@ -36,3 +36,6 @@ library/animations/meshy/*
 !library/animations/meshy/README.md
 !library/animations/meshy/manifest_quadruped.json
 !library/animations/meshy/dummy_quadruped.json
+
+# Packs made for the Evani library by "Send to Evani.commons" (made again on request)
+emesh-commons/

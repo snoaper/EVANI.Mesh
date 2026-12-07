@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, anim_library, config, export, gpu, hardware
+from . import __version__, anim_library, code_job, config, export, gpu, hardware
 from .engines import make as make_engine
 from .jobs import ACTIVE, JobStore, Model, TaskQueue
 from .tab_bridge import IMAGE_EXT, MODEL_DIR, TabBridge, _write_json, discover_project_models, model_entry, read_catalog
@@ -39,6 +39,12 @@ class AnimRequest(BaseModel):
 
 class ExportRequest(BaseModel):
     format: str = "fbx"
+
+
+class CodeRequest(BaseModel):
+    tier: str = code_job.DEFAULT_TIER   # low, standard or high
+    seed: int = 0                       # the variant the program opens with; 0 is the model itself
+    refit: bool = False                 # fit again even when this tier's program is already there
 
 
 class InboxRequest(BaseModel):
@@ -66,9 +72,11 @@ class App:
             "rig": self.task_rig,
             "export": self.task_export,
         }, cancel_hooks={"generate": self.engine.cancel}, prepare=self.prepare_model)
-        # Library animations are fitted in Blender on the CPU: their own queue, so a pick never waits
-        # behind a model being made on the graphics card.
-        self.cpu_queue = TaskQueue(self.store, {"anim": self.task_anim}, name="emesh-cpu-queue",
+        # Library animations are fitted in Blender on the CPU, and "Convert to code" fits on the CPU too:
+        # their own queue, so neither waits behind a model being made on the graphics card.
+        self.code = code_job.Runner(settings)
+        self.cpu_queue = TaskQueue(self.store, {"anim": self.task_anim, "code": self.code.task},
+                                   cancel_hooks={"code": self.code.cancel}, name="emesh-cpu-queue",
                                    prepare=self.prepare_model)
         self.bridge = TabBridge(self.store, self.queue, settings.project_roots, self.info,
                                 anim_queue=self.cpu_queue, library=lambda: anim_library.library(settings), home=self.project)
@@ -383,6 +391,16 @@ def create_app(settings: config.Settings | None = None, engine: str | None = Non
         state.cpu_queue.submit(m, "anim", {"add": req.add[:20], "remove": req.remove})
         return state.public(m)
 
+    @api.post("/api/models/{mid}/code")
+    def code(mid: str, req: CodeRequest):
+        """Convert to code: fit this tier's program (a job on the CPU queue), or, when it is already
+        there, just open it on another seed (done at once)."""
+        m = state.model_or_404(mid)
+        answer = code_job.ask(state.store, state.cpu_queue, m, req.tier, req.seed, req.refit)
+        if not answer["ok"]:
+            raise HTTPException(answer["status"], answer["error"])
+        return {**state.public(m), "queued": answer["queued"]}
+
     @api.post("/api/models/{mid}/export")
     def export_model(mid: str, req: ExportRequest):
         m = state.model_or_404(mid)
@@ -417,6 +435,7 @@ def create_app(settings: config.Settings | None = None, engine: str | None = Non
         if not p.exists():
             raise HTTPException(404, "No such file")
         nice = f"{_slug(m.name)}-{name}"
+        nice = nice.replace("/", "-")
         return FileResponse(p, filename=nice if download else None,
                             media_type="model/gltf-binary" if name.endswith(".glb") else None)
 

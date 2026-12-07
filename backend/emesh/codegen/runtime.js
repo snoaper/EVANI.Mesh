@@ -711,13 +711,16 @@ export function createView(canvas, parts, antialias=true) {
     drawables=next.map(load);
   }
 
-  function draw(yaw,pitch,distance=1.98,clear=background,unlit=false,alpha=1) {
+  // `at` is the point the camera looks at (the model's middle unless the viewer has flown off).
+  function draw(yaw,pitch,distance=1.98,clear=background,unlit=false,alpha=1,at=[0,0,0]) {
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.clearColor(...clear,alpha);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    gl.uniformMatrix4fv(loc.camera,false,cameraMatrix(yaw,pitch,distance,canvas.width/canvas.height));
-    gl.uniform3f(loc.eye,Math.sin(yaw)*Math.cos(pitch)*distance,Math.sin(pitch)*distance,
-                 Math.cos(yaw)*Math.cos(pitch)*distance);
+    const camera=cameraMatrix(yaw,pitch,distance,canvas.width/canvas.height);
+    for (let r=0;r<4;r++) camera[12+r]-=camera[r]*at[0]+camera[4+r]*at[1]+camera[8+r]*at[2];
+    gl.uniformMatrix4fv(loc.camera,false,camera);
+    gl.uniform3f(loc.eye,at[0]+Math.sin(yaw)*Math.cos(pitch)*distance,at[1]+Math.sin(pitch)*distance,
+                 at[2]+Math.cos(yaw)*Math.cos(pitch)*distance);
     gl.uniform1i(loc.unlit,unlit);
     for (const {vao,count,maps,part} of drawables) {
       gl.bindVertexArray(vao);
@@ -739,17 +742,31 @@ export function createView(canvas, parts, antialias=true) {
   return {draw,show,gl};
 }
 
-// An orbiting view of one model on a canvas: drag, arrow keys and wheel, and a seed to set.
+// A free view of one model on a canvas, and a seed to set. Drag or the arrow keys look around, the
+// wheel zooms, and W A S D with Q and E fly (forward, left, back, right, down, up); Home flies back.
 export async function display(canvas, fit, data, seed=0) {
   const model=await buildModel(fit,data);
   const viewer=createView(canvas,[surfaceFor(model,seed)]);
-  let yaw=.3,pitch=.12,distance=1.98,drag=null,queued=false;
-  const draw=()=>{
+  let yaw=.3,pitch=.12,distance=1.98,drag=null,queued=false,last=0;
+  const at=[0,0,0], held=new Set();
+  const FLY={w:[0,0,-1],s:[0,0,1],a:[-1,0,0],d:[1,0,0],q:[0,-1,0],e:[0,1,0]};
+  const draw=now=>{
+    queued=false;
+    if (held.size) {
+      // Fly along the view: right and forward lie flat, up is up.
+      const step=Math.min(.05,(now-last)/1000||.016)*.7, move=[0,0,0];
+      for (const key of held) for (let k=0;k<3;k++) move[k]+=FLY[key][k];
+      const cy=Math.cos(yaw), sy=Math.sin(yaw);
+      at[0]=Math.max(-2,Math.min(2,at[0]+step*(move[0]*cy+move[2]*sy)));
+      at[1]=Math.max(-2,Math.min(2,at[1]+step*move[1]));
+      at[2]=Math.max(-2,Math.min(2,at[2]+step*(move[2]*cy-move[0]*sy)));
+      schedule();
+    }
+    last=now;
     const dpr=Math.min(devicePixelRatio,1.5);
     canvas.width=Math.max(1,Math.round(canvas.clientWidth*dpr));
     canvas.height=Math.max(1,Math.round(canvas.clientHeight*dpr));
-    viewer.draw(yaw,pitch,distance);
-    queued=false;
+    viewer.draw(yaw,pitch,distance,undefined,false,1,at);
   };
   const schedule=()=>{ if (!queued) { queued=true; requestAnimationFrame(draw); } };
   const rotate=(dx,dy)=>{
@@ -770,14 +787,25 @@ export async function display(canvas, fit, data, seed=0) {
     schedule();
   };
   canvas.onkeydown=e=>{
+    const key=e.key.toLowerCase();
+    if (FLY[key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      if (!held.size) last=performance.now();
+      held.add(key);
+      schedule();
+      return;
+    }
+    if (e.key==='Home') { at.fill(0); schedule(); return; }
     if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return;
     e.preventDefault();
     rotate((Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft'))*.12,
            (Number(e.key==='ArrowUp')-Number(e.key==='ArrowDown'))*.12);
   };
+  canvas.onkeyup=e=>{ held.delete(e.key.toLowerCase()); };
+  canvas.onblur=()=>held.clear();
   const observer=new ResizeObserver(schedule);
   observer.observe(canvas);
-  draw();
+  draw(0);
   viewer.model=model;
   viewer.seed=seed;
   viewer.setSeed=value=>{

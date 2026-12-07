@@ -16,7 +16,10 @@ from .colour import lab
 WORDS = 13           # 16-bit numbers per part in the stream
 RANGE = 1.25         # a part's scale stays within 1/RANGE .. RANGE (0.8 to 1.25)
 COLOUR = 8.0         # the most a colour may move, as a CIELAB distance
-BLUR = 2
+BLUR = 4             # smoothing passes over the move field (measured: 4 keeps seams calm, see RESULTS.md)
+STRETCH = 1.5        # the most a short step on the surface may stretch (99th percentile over the test seeds)
+FOLDS = .002         # the largest share of short steps that may fold or be crushed
+TEST_SEEDS = (7, 42, 1234)
 
 
 def colour_roles(colours: np.ndarray, seed: int = 0, most: int = 8, least: int = 4) -> np.ndarray:
@@ -47,6 +50,8 @@ def pack(parts, fit, colour: float = COLOUR, scale: float = RANGE) -> tuple[dict
     table = parts.table
     if len(table) > 255:
         raise ValueError("too many parts")
+    gain, stretch, folds = calm(parts, scale)
+    parts.report.update(gain=round(gain, 3), stretch_p99=round(stretch, 3), fold_share=round(folds, 5))
     words = np.zeros((len(table), WORDS), np.int16)
     for i, part in enumerate(table):
         unit = lambda v: np.rint(np.clip(v, -1, 1) * 32767)
@@ -55,13 +60,13 @@ def pack(parts, fit, colour: float = COLOUR, scale: float = RANGE) -> tuple[dict
         words[i, 5:8], words[i, 8:11] = unit(part["x"]), unit(part["y"])
         packed = int(round(part["length"] * 255)) | int(round(part["girth"] * 255)) << 8
         words[i, 11] = packed - 65536 if packed > 32767 else packed
-        words[i, 12] = unit(part["slide"])
+        words[i, 12] = unit(part["slide"] * gain)
     roles = colour_roles(fit.colours, 0) if colour else np.zeros((0, 3))
     role_bytes = np.column_stack((roles[:, 0].astype(np.uint8), roles[:, 1:].astype(np.int8).view(np.uint8))) \
         if len(roles) else np.zeros((0, 3), np.uint8)
     stream = words.astype("<i2").tobytes() + role_bytes.astype(np.uint8).tobytes() + parts.labels.tobytes()
     spec = dict(parts=len(table), roles=len(roles), size=list(parts.size), origin=np.round(parts.origin, 6).tolist(),
-                resolution=parts.resolution, range=scale, colour=colour, blur=BLUR)
+                resolution=parts.resolution, range=round(float(scale ** gain), 4), colour=colour, blur=BLUR)
     if parts.mirror is not None:
         spec["mirror"] = int(parts.mirror)
     if parts.flip is not None:
@@ -86,10 +91,13 @@ def chance(seed: int, part: int, channel: int) -> float:
     return h / 2147483648 - 1
 
 
-def part_moves(parts, seed: int, scale: float = RANGE):
-    """Per part: the 3x3 scale and where its attach point lands, for this seed."""
+def part_moves(parts, seed: int, scale: float = RANGE, gain: float = 1.0):
+    """Per part: the 3x3 scale and where its attach point lands, for this seed.
+
+    `gain` turns the whole variation down (calm()): the scale range becomes scale ** gain, slides gain times as far.
+    """
     table = parts.table
-    spread = np.log(scale)
+    spread = np.log(scale) * gain
     clamp = lambda v: max(-1.0, min(1.0, v))
     long, thick = chance(seed, 999, 0), chance(seed, 999, 1)
     scales, slides = [], []
@@ -99,7 +107,7 @@ def part_moves(parts, seed: int, scale: float = RANGE):
         girth, skew = .45 * thick + .8 * chance(seed, pid, 1), .25 * chance(seed, pid, 2)
         s = [spread * part["length"] * clamp(.45 * long + .8 * chance(seed, pid, 0)),
              spread * part["girth"] * clamp(girth + skew), spread * part["girth"] * clamp(girth - skew)]
-        slide = [part["slide"] * chance(seed, pid, 3 + k) for k in range(3)]
+        slide = [part["slide"] * gain * chance(seed, pid, 3 + k) for k in range(3)]
         if parts.flip is not None:
             slide[parts.flip] = 0 if part["twin"] == i else -slide[parts.flip] if mirrored else slide[parts.flip]
         x, y = np.asarray(part["x"], float), np.asarray(part["y"], float)
@@ -123,11 +131,11 @@ def part_moves(parts, seed: int, scale: float = RANGE):
     return scales, landed
 
 
-def moved(parts, seed: int, points: np.ndarray, blur: int = BLUR, scale: float = RANGE) -> np.ndarray:
+def moved(parts, seed: int, points: np.ndarray, blur: int = BLUR, scale: float = RANGE, gain: float = 1.0) -> np.ndarray:
     """Where the points (in the fit's frame) go for this seed."""
     if not seed:
         return np.asarray(points, np.float32).copy()
-    scales, landed = part_moves(parts, seed, scale)
+    scales, landed = part_moves(parts, seed, scale, gain)
     size = np.array(parts.size)
     grid = np.stack(np.meshgrid(*(np.arange(n) for n in size), indexing="ij"), axis=-1).reshape(-1, 3)
     labels = parts.at(grid)
@@ -150,3 +158,60 @@ def moved(parts, seed: int, points: np.ndarray, blur: int = BLUR, scale: float =
         weight = np.prod(np.where(offset, f, 1 - f), axis=1)
         out += weight[:, None] * field[tuple((base + offset).T)]
     return (np.asarray(points, float) + out).astype(np.float32)
+
+
+# ---------------------------------------------------------------- how hard a seed pulls on the surface
+def surface_steps(parts):
+    """Short steps on the surface: the rest points of solid cells that touch the outside, and the pairs of
+    them that are neighbours."""
+    solid = parts.solid
+    shell = np.zeros(solid.shape, bool)
+    for a in range(3):
+        s = np.moveaxis(solid, a, 0)
+        edge = np.zeros(s.shape, bool)
+        edge[1:] |= s[1:] & ~s[:-1]
+        edge[:-1] |= s[:-1] & ~s[1:]
+        edge[0] |= s[0]
+        edge[-1] |= s[-1]
+        shell |= np.moveaxis(edge, 0, a)
+    index = np.full(solid.shape, -1)
+    surface = np.argwhere(shell)
+    index[tuple(surface.T)] = np.arange(len(surface))
+    pairs = []
+    for a in range(3):
+        lo = np.moveaxis(index, a, 0)[:-1].ravel()
+        hi = np.moveaxis(index, a, 0)[1:].ravel()
+        ok = (lo >= 0) & (hi >= 0)
+        pairs.append(np.column_stack((lo[ok], hi[ok])))
+    return surface / parts.resolution + parts.origin, np.concatenate(pairs)
+
+
+def strain(parts, seeds=TEST_SEEDS, blur: int = BLUR, scale: float = RANGE, gain: float = 1.0, steps=None):
+    """(stretch, folds) over the seeds: the 99th percentile of how much a short step on the surface is
+    stretched or squeezed (1.0: not at all), and the share of steps that end up reversed or under a third."""
+    rest, pairs = steps or surface_steps(parts)
+    if not len(pairs):
+        return 1.0, 0.0
+    step = rest[pairs[:, 1]] - rest[pairs[:, 0]]
+    stretches, folds = [], []
+    for seed in seeds:
+        there = moved(parts, seed, rest, blur, scale, gain).astype(float)
+        new = there[pairs[:, 1]] - there[pairs[:, 0]]
+        along = np.einsum("ij,ij->i", new, step) / np.einsum("ij,ij->i", step, step)
+        ratio = np.linalg.norm(new, axis=1) / np.linalg.norm(step, axis=1)
+        stretches.append(np.quantile(np.maximum(ratio, 1 / np.maximum(ratio, 1e-6)), .99))
+        folds.append(np.mean(along < 1 / 3))
+    return float(np.mean(stretches)), float(np.mean(folds))
+
+
+def calm(parts, scale: float = RANGE, least: float = .35):
+    """Turn the variation down for a model whose parts sit so tightly together that the full range would
+    pull seams apart (an armchair's cushions inside its frame). Returns (gain, stretch, folds); gain 1.0
+    is the full range, and most models keep it."""
+    steps = surface_steps(parts)
+    gain = 1.0
+    while True:
+        stretch, folds = strain(parts, scale=scale, gain=gain, steps=steps)
+        if (stretch <= STRETCH and folds <= FOLDS) or gain <= least:
+            return gain, stretch, folds
+        gain = max(least, gain * .8)

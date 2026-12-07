@@ -51,7 +51,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const code = await packPage()
   if (process.argv.includes('--check')) {
     const have = fs.existsSync(path.join(DIR, 'page.min.js')) ? fs.readFileSync(path.join(DIR, 'page.min.js'), 'utf8') : ''
-    if (have !== code + '\n') {
+    if (have.replace(/\r\n/g, '\n') !== code + '\n') { // a checkout may have turned the line end into CRLF
       console.error('backend/emesh/codegen/page.min.js is stale: run node tools/build-codegen.mjs')
       process.exit(1)
     }

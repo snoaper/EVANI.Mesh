@@ -11,6 +11,7 @@ pair in one hue) and prints one JSON line of numbers:
   stretch_p99       over the seeds, the 99th percentile of how much a short step on the surface is stretched or
                     squeezed (1.00: not at all); high values are seams pulled apart between unrelated parts
   fold_share        share of short steps that end up reversed or squeezed under a third: a fold or a crush
+  gain              how far the variation was turned down for this model (1.0: the full range; vary.calm)
 """
 from __future__ import annotations
 
@@ -26,9 +27,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from emesh.codegen.fit import Scene, closest_barycentric  # noqa: E402
+from emesh.codegen import parts as parts_module  # noqa: E402
 from emesh.codegen.parts import split  # noqa: E402
 from emesh.codegen.symmetry import detect  # noqa: E402
-from emesh.codegen.vary import moved  # noqa: E402
+from emesh.codegen.vary import calm, moved, strain, surface_steps  # noqa: E402
 
 
 def part_colours(parts):
@@ -102,41 +104,23 @@ def measure(parts, symmetry, seeds):
                 best[k] = np.bincount(seen, minlength=len(table)).argmax() if len(seen) else k
             match = other == best[labels[both]]
         out["mirror_match"] = round(float(match.mean()), 4)
-    # Short steps on the surface: neighbouring solid cells that both touch the outside.
-    shell = solid & ~np.pad(solid, 1)[2:, 1:-1, 1:-1] | solid & ~np.pad(solid, 1)[:-2, 1:-1, 1:-1]
-    for a in (1, 2):
-        s = np.moveaxis(solid, a, 0)
-        shell |= np.moveaxis(s & ~np.pad(s, ((1, 0), (0, 0), (0, 0)))[:-1], 0, a)
-        shell |= np.moveaxis(s & ~np.pad(s, ((0, 1), (0, 0), (0, 0)))[1:], 0, a)
-    index = np.full(solid.shape, -1)
-    surface = np.argwhere(shell)
-    index[tuple(surface.T)] = np.arange(len(surface))
-    pairs = []
-    for a in range(3):
-        lo = np.moveaxis(index, a, 0)[:-1].ravel()
-        hi = np.moveaxis(index, a, 0)[1:].ravel()
-        ok = (lo >= 0) & (hi >= 0)
-        pairs.append(np.column_stack((lo[ok], hi[ok])))
-    pairs = np.concatenate(pairs)
-    rest = surface / parts.resolution + parts.origin
-    step = rest[pairs[:, 1]] - rest[pairs[:, 0]]
-    stretches, folds, gaps = [], [], []
+    gain = parts.report.get("gain", 1.0)
+    steps = surface_steps(parts)
+    rest = steps[0]
+    stretch, folds = strain(parts, seeds, gain=gain, steps=steps)
+    gaps = []
     for seed in seeds:
-        there = moved(parts, seed, rest).astype(float)
-        new = there[pairs[:, 1]] - there[pairs[:, 0]]
-        along = np.einsum("ij,ij->i", new, step) / np.einsum("ij,ij->i", step, step)
-        ratio = np.linalg.norm(new, axis=1) / np.linalg.norm(step, axis=1)
-        stretches.append(np.quantile(np.maximum(ratio, 1 / np.maximum(ratio, 1e-6)), .99))
-        folds.append(np.mean(along < 1 / 3))
         if symmetry is not None:
+            there = moved(parts, seed, rest, gain=gain).astype(float)
             axis, centre = symmetry[0], symmetry[1]
             mirrored = rest.copy()
             mirrored[:, axis] = 2 * centre - mirrored[:, axis]
-            back = moved(parts, seed, mirrored).astype(float)
+            back = moved(parts, seed, mirrored, gain=gain).astype(float)
             back[:, axis] = 2 * centre - back[:, axis]
             gaps.append(np.mean(np.linalg.norm(back - there, axis=1)))
-    out["stretch_p99"] = round(float(np.mean(stretches)), 3)
-    out["fold_share"] = round(float(np.mean(folds)), 5)
+    out["stretch_p99"] = round(stretch, 3)
+    out["fold_share"] = round(folds, 5)
+    out["gain"] = gain
     if gaps:
         out["twin_gap"] = round(1000 * float(np.mean(gaps)), 2)
     return out
@@ -150,9 +134,27 @@ def main():
     ap.add_argument("--methods", default="auto,coacd-plain")
     ap.add_argument("--seeds", default="7,42,1234,2026,9001")
     ap.add_argument("--name", default=None)
+    ap.add_argument("--hull-cache", type=Path, default=None, help="a folder to keep CoACD's pieces in between runs")
+    ap.add_argument("--full-range", action="store_true",
+                    help="measure the full variation range, not the calmed one the program gets")
     args = ap.parse_args()
     seeds = [int(s) for s in args.seeds.split(",")]
     scene = Scene(args.model)
+    if args.hull_cache:
+        # CoACD takes minutes on one model: keep its pieces, so both coacd methods (and a second run) share them.
+        import pickle
+        compute = parts_module.coacd_pieces
+        kept = args.hull_cache / f"{args.name or args.model.parent.name}.pkl"
+
+        def cached(*a, **k):
+            if kept.exists():
+                return pickle.loads(kept.read_bytes())
+            hulls = compute(*a, **k)
+            if hulls is not None:
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                kept.write_bytes(pickle.dumps([(np.asarray(v), np.asarray(f)) for v, f in hulls]))
+            return hulls
+        parts_module.coacd_pieces = cached
     symmetry = detect(scene, closest_barycentric, 0)
     name = args.name or args.model.parent.name
     for method in args.methods.split(","):
@@ -160,6 +162,8 @@ def main():
         rig = args.rig if method == "rig" else None
         parts = split(scene, symmetry, rig=rig, method="auto" if method == "rig" else method)
         took = time.time() - started
+        if not args.full_range:
+            parts.report["gain"] = round(calm(parts)[0], 3)
         numbers = dict(model=name, method=method, used=parts.report.get("method"), pieces=parts.report.get("pieces"),
                        seconds=round(took, 1), label_bytes=len(__import__("zlib").compress(parts.labels.tobytes(), 9)),
                        **measure(parts, symmetry, seeds))

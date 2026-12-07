@@ -217,7 +217,7 @@ async function smoke(file) {
         if (!element || element.hidden) return true
         const box = element.getBoundingClientRect()
         return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight
-      }) && document.querySelector('#status').textContent.includes('rotate'))
+      }) && document.querySelector('#status').textContent.includes('to look'))
       if (!ok) throw Error(`Viewer layout failed at ${width}px`)
     }
     if (errors.length || network.length) throw Error([...errors, ...network].join('\n'))
