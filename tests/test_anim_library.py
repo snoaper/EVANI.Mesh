@@ -102,6 +102,47 @@ def test_merge_appends_clip_by_bone_name_and_refuses_other_skeletons():
             assert "different skeleton" in str(e)
 
 
+
+def test_four_legged_clips_are_tagged_and_never_fitted_to_the_wrong_skeleton():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        (root / "clips").mkdir()
+        (root / "clips_quadruped").mkdir()
+        (root / "clips" / "0000_Idle.glb").write_bytes(b"x")
+        (root / "clips_quadruped" / "1174_Walk.glb").write_bytes(b"x")
+        (root / "manifest.json").write_text(json.dumps({"clips": [
+            {"action_id": 0, "name": "Idle", "key": "Idle", "category": "DailyActions", "sub_category": "Idle",
+             "status": "done", "file": "clips/0000_Idle.glb", "duration": 4.0}]}), encoding="utf-8")
+        (root / A.QUAD_MANIFEST).write_text(json.dumps({"stopped": {"reason": "credit floor"}, "clips": [
+            {"action_id": 1174, "name": "Horse-Walk", "key": "Walk", "category": "horse", "sub_category": "Walk",
+             "status": "done", "file": "clips_quadruped/1174_Walk.glb", "duration": 1.0},
+            {"action_id": 1152, "name": "Horse-Canter", "key": "Canter", "category": "horse", "sub_category": "Canter",
+             "status": "todo"}]}), encoding="utf-8")
+        A._cache["key"] = None
+        s = _S(root)
+        lib = A.library(s)
+        rigs = {c["id"]: c["rig"] for c in lib["clips"]}
+        assert rigs == {0: "biped", 1174: "quadruped"}
+        assert lib["ready_by_rig"] == {"biped": 1, "quadruped": 1}
+        assert {c["rig"] for c in lib["categories"]} == {"biped", "quadruped"}
+        assert A.manifest(s)["quadruped"]["stopped"]["reason"] == "credit floor"
+
+        class M:
+            def __init__(self, kind):
+                self.result = {"rig": {"kind": kind}} if kind else {}
+                self.files = {"rigged": "rigged.glb"}
+                self.path = root
+        assert A.rig_of(M(None)) == "biped" and A.rig_of(M("quadruped")) == "quadruped"
+        for kind, aid, words in (("quadruped", 0, "two-legged"), ("biped", 1174, "four-legged"),
+                                 ("quadruped", 1174, "can't be fitted yet")):
+            try:
+                A.add_clips(s, M(kind), [aid], [], lambda p, st: None)
+            except RuntimeError as e:
+                assert words in str(e), (kind, aid, str(e))
+            else:
+                raise AssertionError("a clip was fitted to the wrong skeleton")
+        A._cache["key"] = None
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

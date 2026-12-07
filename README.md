@@ -128,6 +128,17 @@ It doesn't start by itself after a restart of the PC: run `emesh` again. While i
   cartoon or robot face it can bunch the eyes and ears around the mouth. Face points that don't look like a face are
   not used, and the head is placed from the model's outline instead. The joints picture (`rig/joints.png`) shows them
   as grey rings.
+- **Four-legged animals** (a horse, a dog) are found automatically: four separate feet on the ground in front and hind
+  pairs, legs free of the body up to the belly, feet under the body rather than at the corners (so a chair or table
+  is not taken for one) and a head rising at the front. They get E.Mesh's own 28-bone quadruped skeleton (spine,
+  neck, head, three tail bones, and legs that zig-zag like an animal's: stifle forward and hock back behind, elbow
+  back and knee in front), placed from the mesh by following each leg up from its foot. Each leg is skinned to its own
+  bones and fades into the body at the belly line. Instead of Wave, the clips are generated gaits: Idle, Walk (four
+  beats), Trot (diagonal pairs), Canter (three beats), Gallop (four beats with a moment in the air) and Jump, made
+  in place with stride and timing scaled to the leg length and planted feet kept on the ground
+  (`backend/emesh/blender/quad_build.py`, `quad_geom.py`). The rig report (`rig/rig.json`) checks every frame for
+  joints bending the wrong way, feet going through the ground and edges stretching. The joints picture is a side view.
+  The library drawer shows only four-legged clips for an animal (none yet: see below).
 
 - **Several pictures of one object:** after choosing a picture, *Other angles of the same object* takes up to three
   more (four in all), for example front, side and top. On the web page press *Add angle* or choose several files at
@@ -139,7 +150,8 @@ It doesn't start by itself after a restart of the PC: run `emesh` again. While i
 Tested on 13 objects in 11 categories (December 2026, [`docs/capability-eval.md`](docs/capability-eval.md)):
 people, robots, animals, birds, furniture, buildings and props come out very well; cars, weapons with engraving,
 simple boats and trees are OK; dense thin detail (full ship rigging, chains, small print) is poor. Rigging and the
-animation library work only on two-legged standing characters. Evani's prompt engine reads
+animation library work on two-legged standing characters; four-legged animals standing on their legs get the
+quadruped rig and its six generated gaits. Evani's prompt engine reads
 [`backend/emesh/capability.json`](backend/emesh/capability.json) and
 [`docs/for-evani-prompt-engine.md`](docs/for-evani-prompt-engine.md).
 

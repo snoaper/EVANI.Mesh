@@ -39,17 +39,43 @@ def _words(camel: str) -> str:
     return s[:1].upper() + s[1:].lower() if s else ""
 
 
-def manifest(settings: config.Settings) -> dict:
-    path = settings.anim_library / "manifest.json"
+QUAD_MANIFEST = "manifest_quadruped.json"  # Meshy's four-legged clips (tools/meshy/download_quad.mjs)
+
+
+def _stat_key(path: Path):
     try:
         st = path.stat()
+        return (str(path), st.st_mtime_ns, st.st_size)
     except OSError:
+        return None
+
+
+def manifest(settings: config.Settings) -> dict:
+    """Every library clip: the two-legged ones (manifest.json) and, when downloaded, the four-legged ones
+    (manifest_quadruped.json). Each clip says which skeleton it is for: rig "biped" or "quadruped"."""
+    path = settings.anim_library / "manifest.json"
+    qpath = settings.anim_library / QUAD_MANIFEST
+    key = (_stat_key(path), _stat_key(qpath))
+    if key == (None, None):
         return {"clips": []}
-    key = (str(path), st.st_mtime_ns, st.st_size)
     if _cache["key"] != key:
-        _cache["data"] = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8")) if key[0] else {"clips": []}
+        for c in data.get("clips", []):
+            c.setdefault("rig", "biped")
+        if key[1]:
+            q = json.loads(qpath.read_text(encoding="utf-8"))
+            for c in q.get("clips", []):
+                c["rig"] = "quadruped"
+            data = {**data, "clips": data.get("clips", []) + q.get("clips", []), "quadruped": {
+                k: v for k, v in q.items() if k != "clips"}}
+        _cache["data"] = data
         _cache["key"] = key
     return _cache["data"]
+
+
+def rig_of(m) -> str:
+    """Which skeleton a rigged model has: "quadruped" for four-legged animals, else "biped"."""
+    return ((getattr(m, "result", None) or {}).get("rig") or {}).get("kind") or "biped"
 
 
 def library(settings: config.Settings) -> dict:
@@ -64,7 +90,7 @@ def library(settings: config.Settings) -> dict:
         clips.append({
             "id": c["action_id"], "name": " ".join(str(c.get("name", "")).split()).rstrip("."),
             "cat": c.get("category", ""), "catName": CATEGORY_WORDS.get(c.get("category"), _words(c.get("category", ""))),
-            "group": _words(c.get("sub_category", "")), "dur": c.get("duration"),
+            "group": _words(c.get("sub_category", "")), "dur": c.get("duration"), "rig": c.get("rig", "biped"),
         })
     # Meshy reuses a few names for different clips: the later ones (by id) get " 2", " 3", so every name is unique.
     seen: dict[str, int] = {}
@@ -74,14 +100,15 @@ def library(settings: config.Settings) -> dict:
         if n > 1:
             c["name"] = f"{c['name']} {n}"
     order = {k: i for i, k in enumerate(CATEGORY_ORDER)}
-    clips.sort(key=lambda c: (order.get(c["cat"], 99), c["name"].lower()))
+    clips.sort(key=lambda c: (c["rig"] != "biped", order.get(c["cat"], 99), c["cat"], c["name"].lower()))
     cats = []
     for c in clips:
-        if not cats or cats[-1]["cat"] != c["cat"]:
-            cats.append({"cat": c["cat"], "name": c["catName"], "count": 0})
+        if not cats or cats[-1]["cat"] != c["cat"] or cats[-1]["rig"] != c["rig"]:
+            cats.append({"cat": c["cat"], "name": c["catName"], "count": 0, "rig": c["rig"]})
         cats[-1]["count"] += 1
+    rigs = {r: sum(1 for c in clips if c["rig"] == r) for r in ("biped", "quadruped")}
     return {"source": "Meshy animation library", "clips": clips, "categories": cats,
-            "total": len(man.get("clips", [])), "ready": len(clips)}
+            "total": len(man.get("clips", [])), "ready": len(clips), "ready_by_rig": rigs}
 
 
 def find_clip(settings: config.Settings, action_id: int) -> dict | None:
@@ -123,10 +150,18 @@ def add_clips(settings: config.Settings, m, add: list[int], remove: list[int], p
         m.files.pop(f"clip{aid}", None)
 
     todo, ready, reports = [], [], {}
+    kind = rig_of(m)
     for aid in add:
         c = find_clip(settings, aid)
         if not c:
             raise RuntimeError("That animation is not in the library.")
+        if c.get("rig", "biped") != kind:
+            raise RuntimeError(f"{c.get('name', 'That animation')} is for "
+                               f"{'four-legged animals' if c.get('rig') == 'quadruped' else 'two-legged characters'}, "
+                               f"and this model is {'a four-legged animal' if kind == 'quadruped' else 'a two-legged character'}.")
+        if kind == "quadruped":
+            raise RuntimeError("Four-legged library clips can't be fitted yet: they need Meshy's four-legged "
+                               "skeleton, which comes with the next download. This animal has its own gaits already.")
         out = folder / f"{aid:04d}_{c['key']}.glb"
         rep = folder / f"{aid:04d}_{c['key']}.json"
         fresh = out.exists() and rep.exists() and out.stat().st_mtime >= rigged.stat().st_mtime

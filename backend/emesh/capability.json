@@ -3,8 +3,8 @@
   "id": "emesh",
   "name": "E.Mesh",
   "version": "0.1.0",
-  "updated": "2026-12-05",
-  "summary": "Local picture-to-3D generator. One picture of one object (or up to four pictures of it) becomes a textured 3D model with PBR materials (GLB, OBJ, FBX), made on this PC's own NVIDIA card with TRELLIS.2-4B. Standing two-legged characters can then be auto-rigged (22-bone humanoid skeleton, game-standard bone names) and given 4 preset clips plus any of 423 retargeted Meshy library animations. Runs offline once installed; no cloud, no credits.",
+  "updated": "2026-12-07",
+  "summary": "Local picture-to-3D generator. One picture of one object (or up to four pictures of it) becomes a textured 3D model with PBR materials (GLB, OBJ, FBX), made on this PC's own NVIDIA card with TRELLIS.2-4B. Standing two-legged characters can then be auto-rigged (22-bone humanoid skeleton, game-standard bone names) and given 4 preset clips plus any of 423 retargeted Meshy library animations. Four-legged animals standing on four separate legs (horse, dog) are rigged with E.Mesh's own 28-bone quadruped skeleton and get 6 generated gaits (Idle, Walk, Trot, Canter, Gallop, Jump). Runs offline once installed; no cloud, no credits.",
   "evidence": "docs/capability-eval.md (13 objects in 11 categories, December 2026, scored 1-5) and docs/for-evani-prompt-engine.md",
   "inputs": {
     "picture": "PNG, JPG or WebP, up to 25 MB. One object or character, whole in frame with margin, plain light background, even light, three-quarter view from slightly above. About 1024 px on the long side is enough.",
@@ -43,7 +43,8 @@
       "examples": [
         "knight in plate armour",
         "villager woman"
-      ]
+      ],
+      "rig_kind": "biped"
     },
     {
       "what": "Stylised robots and mascots",
@@ -52,16 +53,27 @@
       "examples": [
         "cartoon robot",
         "robot gardener"
-      ]
+      ],
+      "rig_kind": "biped"
     },
     {
-      "what": "Four-legged animals (model only, no rig)",
-      "scores": "shape 5, texture 4, detail 4",
-      "rig": false,
+      "what": "Four-legged animals standing on four separate legs (horse, dog, wolf, deer...), rigged with the quadruped skeleton and generated gaits",
+      "scores": "shape 5, texture 4, detail 4, rig 4",
+      "rig": true,
       "examples": [
         "golden retriever",
         "horse"
-      ]
+      ],
+      "rig_kind": "quadruped",
+      "clips": [
+        "Idle",
+        "Walk",
+        "Trot",
+        "Canter",
+        "Gallop",
+        "Jump"
+      ],
+      "rig_note": "Legs must stand apart down to the ground; an animal lying, sitting or with legs hidden by long fur or a dress-like coat is refused for rigging (the model itself is still made)."
     },
     {
       "what": "Birds and creatures (model only, no rig)",
@@ -141,12 +153,12 @@
       "why": "blurred or lost"
     },
     {
-      "what": "Rigging or animating anything that isn't a two-legged standing character",
-      "why": "only a humanoid skeleton exists; four-legged animals, birds and objects are refused for rigging (the model itself is still made)"
+      "what": "Rigging or animating anything that isn't a two-legged standing character or a four-legged animal standing on its legs",
+      "why": "birds, vehicles and props have no skeleton and are refused for rigging (the model itself is still made); four-legged animals get generated gaits but no Meshy library clips yet"
     }
   ],
   "not_for": [
-    "Rigging anything that is not a two-legged character standing upright with its arms away from the body (four-legged animals, birds, vehicles, props are refused for rigging; the model itself is still made)",
+    "Rigging anything that is neither a two-legged character standing upright with its arms away from the body nor a four-legged animal standing on four separate legs (birds, vehicles, furniture, props are refused for rigging; the model itself is still made)",
     "Exact CAD-like or measured objects (no real-world scale, no precise dimensions, no separate parts)",
     "Whole scenes, rooms, landscapes or several objects in one picture",
     "Text, logos or small print that must stay readable",
@@ -212,9 +224,9 @@
       "base": "http://127.0.0.1:8931",
       "make_model": "POST /api/models  multipart: file=<picture>, views=<extra picture> (0-3 times), name, quality=fast|standard|high, seed, texture_size=1024|2048|4096  -> model {id, state:'queued', ...}",
       "from_inbox": "POST /api/inbox/generate  JSON {name: '<picture in EVANI.Mesh/inbox>', views: [...], quality, seed, texture_size}",
-      "status": "GET /api/models/{id} -> {state: queued|running|done|failed|cancelled, task: generate|rig|anim|export, progress 0-1, stage (plain words), result{generate{seconds, peak_vram_mb, mesh{vertices, faces}}, character{standing, reason}, rig{...}, anim{...}}, urls{glb, rigged, riglib, obj, fbx, ...}}",
-      "rig": "POST /api/models/{id}/rig  JSON {preset: 'humanoid'}  (a non-character comes back done with result.rig.refused = plain reason)",
-      "library": "GET /api/animlib -> {ready, clips: [{id, name, cat, catName, group, dur}]}",
+      "status": "GET /api/models/{id} -> {state: queued|running|done|failed|cancelled, task: generate|rig|anim|export, progress 0-1, stage (plain words), result{generate{seconds, peak_vram_mb, mesh{vertices, faces}}, character{standing, reason}, rig{kind: biped|quadruped, ...}, anim{...}}, urls{glb, rigged, riglib, obj, fbx, ...}}",
+      "rig": "POST /api/models/{id}/rig  JSON {preset: 'humanoid'}  (people and characters get the humanoid skeleton, four-legged animals the quadruped one, chosen automatically; result.rig.kind says which; a non-character comes back done with result.rig.refused = plain reason)",
+      "library": "GET /api/animlib -> {ready, ready_by_rig{biped, quadruped}, clips: [{id, name, cat, catName, group, dur, rig: biped|quadruped}]}  (a clip only fits a model whose result.rig.kind matches its rig)",
       "add_animations": "POST /api/models/{id}/anims  JSON {add: [clip ids, up to 20], remove: [ids]}  (needs a rigged model; CPU queue; writes animated_library.glb)",
       "export": "POST /api/models/{id}/export  JSON {format: 'obj'|'fbx'|'rigfbx'}",
       "download": "GET /api/models/{id}/files/{name}?download=1",
@@ -238,7 +250,7 @@
   "animation_library": {
     "where": "<EVANI.Mesh>/library/animations/meshy/  (manifest.json + clips/<id>_<key>.glb; clips are not in git; EMESH_ANIM_LIBRARY moves it)",
     "clips": 423,
-    "of": "678 two-legged clips in Meshy's library (127 four-legged clips skipped: they need a quadruped rig E.Mesh doesn't make)",
+    "of": "678 two-legged clips in Meshy's library; its 127 four-legged clips are listed in manifest_quadruped.json but not downloaded yet (see quadruped)",
     "categories": {
       "Fighting": {
         "clips": 154,
@@ -294,7 +306,14 @@
     ],
     "retarget": "Rig the character first (POST /api/models/{id}/rig), then POST /api/models/{id}/anims {add: [ids]}. Headless Blender copies each bone's rotations (limbs aligned to the dummy's T-pose first), scales hip and root motion by the leg-length ratio, keeps planted feet pinned and above the ground, and turns arms out of a wider torso. About 5-15 s a clip on the CPU. Result: <model>/animated_library.glb (and .fbx on request) = the 4 presets + picked clips; rigged.glb itself is never changed.",
     "find_a_clip": "GET /api/animlib, or read manifest.json: clips[].action_id, name, category, sub_category, duration, frames, status == 'done'",
-    "works_on": "Characters E.Mesh rigged itself (its 22-bone humanoid skeleton). Not for four-legged animals or birds."
+    "works_on": "Two-legged clips: characters E.Mesh rigged itself with its 22-bone humanoid skeleton. Four-legged animals use their generated gaits (quadruped_rig); Meshy's four-legged clips are not fitted yet.",
+    "quadruped": {
+      "manifest": "<EVANI.Mesh>/library/animations/meshy/manifest_quadruped.json (127 clips, in priority order: idle, walk, run, jump, then the rest; horse first)",
+      "clips_downloaded": 0,
+      "status": "waiting for Meshy credits: the balance (301) is at the 300-credit floor; the four-legged dummy rig and clips (3 credits each) download after the monthly credit reset (about 2026-12-29) with node tools/meshy/download_quad.mjs --floor 300",
+      "dummy": "E.Mesh's own test horse rigged by Meshy (animation_type quadruped); its bone names are saved to dummy_quadruped.json and map Meshy's clips onto E.Mesh's quadruped skeleton",
+      "licence": "Meshy Terms of Use s3.1: Meshy's animations and rigs are licensed only as part of your own output; keep the clips local to E.Mesh and don't publish them on their own"
+    }
   },
   "timing": {
     "measured_on": "RTX 4060 Ti 8 GB, 64 GB RAM, Windows 11, December 2026, PC busy with other work",
@@ -310,7 +329,8 @@
       "high": 5300
     },
     "peak_ram_mb": 25170,
-    "ram_note": "The 3D worker holds about 22-25 GB of system memory while loaded (low-memory mode keeps the 4B model in RAM). On a 64 GB PC that is already half full this goes past 80%: check resource_check first, run one job at a time."
+    "ram_note": "The 3D worker holds about 22-25 GB of system memory while loaded (low-memory mode keeps the 4B model in RAM). On a 64 GB PC that is already half full this goes past 80%: check resource_check first, run one job at a time.",
+    "rig_quadruped": "about 25-35 s (CPU and Blender; 22 s for the test horse's rig and gaits)"
   },
   "licences": {
     "own_use": "All parts allow local personal use.",
@@ -330,5 +350,27 @@
     },
     "generated_models": "The models E.Mesh makes are the user's; for products sold to customers, clear the non-commercial parts above first.",
     "not_used": "Hunyuan3D (its licence excludes the EU, UK and South Korea)"
+  },
+  "quadruped_rig": {
+    "detects": "Automatic, in the same check that greys out Rig: four separate feet on the ground in front and hind pairs, legs free of the body up to a belly line, feet under the body (not at the corners like furniture), front and hind legs of similar length, a head rising at the front end. The model is turned to face +Z (glTF) when it faces another way.",
+    "skeleton": "28 bones, E.Mesh's own names: Hips, Spine, Spine1, Spine2, Neck, Neck1, Head, Tail, Tail1, Tail2; per hind leg <Side>HindUpper/Lower/Cannon/Foot (hip, stifle forward, hock back, fetlock, toe); per front leg <Side>FrontScapula/Upper/Lower/Cannon/Foot (shoulder blade, shoulder, elbow back, knee, fetlock, toe). Joints are placed from the mesh: each leg is followed up from its foot slice by slice.",
+    "skin": "Each leg's lower vertices follow only that leg's bones; the body follows spine, neck, head, tail and the top leg bones on its own side; a band at each leg's top fades leg into body; at most 4 bones per vertex. The posed mesh is measured and the least-stretching of three firmness levels is kept.",
+    "clips": {
+      "Idle": "4 s, feet pinned, breathing, head and tail",
+      "Walk": "4-beat LH, LF, RH, RF",
+      "Trot": "diagonal pairs",
+      "Canter": "3-beat, right lead, with a moment in the air",
+      "Gallop": "4-beat, right lead, with flight",
+      "Jump": "gather, take off from the hind legs, tucked flight, land front then hind"
+    },
+    "in_place": "Gaits play in place (no root motion); stride and cycle time scale with leg length (cycle time with its square root).",
+    "checks": "rig/rig.json per clip: wrong_bends (joints bending the wrong way, 0 on the test horse and dog), below_ground, planted_short_max (planted feet that could not reach), pinned_slide_max, and edge stretch (visible: share of edges at least 1.5x longer and grown by over 0.5% of the height; 1.1% horse, 2.4% dog at worst)",
+    "time": "about 25-35 s on the CPU (Blender) for a 200k-triangle model, including the check",
+    "limits": [
+      "Generated gaits only: no Meshy four-legged library clips yet",
+      "Animals lying, sitting, rearing or with legs hidden by fur to the ground are refused",
+      "Wings, horns and ears follow the head or body; no extra bones for them",
+      "A tail held up and curled may not be found and then moves with the hips"
+    ]
   }
 }

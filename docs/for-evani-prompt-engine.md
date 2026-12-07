@@ -8,7 +8,9 @@ Evidence: [`docs/capability-eval.md`](capability-eval.md) (13 objects in 11 cate
 A local picture-to-3D generator on this PC's NVIDIA card (TRELLIS.2-4B). One picture (or up to four) of one object
 becomes a textured PBR model (GLB; OBJ and FBX on request) in about **1-6 minutes** at Standard. Standing
 two-legged characters can then be **rigged** (about 15 s) and given any of **423 library animations** (walk and run,
-fighting, jumps and climbing, everyday, dancing; 5-15 s each). Free and offline once installed; no credits.
+fighting, jumps and climbing, everyday, dancing; 5-15 s each). Four-legged animals standing on their legs (horse,
+dog) are rigged with a quadruped skeleton and get Idle, Walk, Trot, Canter, Gallop and Jump (about 30 s). Free and
+offline once installed; no credits.
 
 ## Choose E.Mesh when
 
@@ -16,7 +18,10 @@ fighting, jumps and climbing, everyday, dancing; 5-15 s each). Free and offline 
   generate_image: plain light background, whole object, three-quarter view from slightly above, even light).
 - It is a **character** (person, humanoid, robot, mascot) and they want it **rigged or animated**: this is its
   strongest case. Use a standing A-pose picture with the arms away from the body.
-- It is an **animal, bird or creature** they want as a still model (no rig: E.Mesh has no four-legged rig).
+- It is a **four-legged animal** (horse, dog, wolf, deer...) they want as a model or **animated walking, trotting,
+  cantering, galloping or jumping**: use a picture of it standing side-on or three-quarter with all four legs
+  apart down to the ground. Meshy's four-legged library clips aren't available yet; the six generated gaits are.
+- It is a **bird or creature** they want as a still model (no rig for those).
 - It is **furniture, a building, a prop, a weapon, a vehicle, a tree or a simple boat** for a game, scene or preview.
 
 ## Think twice, or say what to expect
@@ -30,7 +35,8 @@ fighting, jumps and climbing, everyday, dancing; 5-15 s each). Free and offline 
 
 - **Dense thin detail:** a ship's full rigging, fences, chains, wires, spokes, flowing hair strands; also readable
   text and logos. They come out chunky or broken, and High quality barely helps.
-- **Rigging animals, birds or objects:** refused. Use a quadruped-capable tool instead.
+- **Rigging birds, objects, or animals that lie, sit, rear or hide their legs under fur:** refused. Use another tool
+  for those.
 - **Scenes, rooms, landscapes or several objects in one picture;** CAD-accurate or measured parts; models that must
   come apart into moving pieces (doors, wheels).
 - **A PC that can't run it:** needs an NVIDIA card with 8 GB or more, 32 GB RAM, Windows 11, about 35 GB free.

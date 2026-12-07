@@ -365,7 +365,7 @@ function renderActions(m) {
   rig.textContent = busy && m.task === 'rig' ? `Rigging… ${Math.round(m.progress * 100)}%` : m && m.files.rigged ? 'Rig again' : 'Rig and animate'
   rig.title = notChar ? ch.reason || 'This doesn’t look like a standing character, so it can’t be rigged.'
     : ready && !canEdit ? serverActionHint()
-      : S.server && !S.server.blender ? 'Rigging needs Blender: run "emesh setup"' : 'Adds a skeleton and preset animations (for characters)'
+      : S.server && !S.server.blender ? 'Rigging needs Blender: run "emesh setup"' : 'Adds a skeleton and preset animations (for characters and four-legged animals)'
   const note = $('#rig-note')
   note.hidden = !notChar || busy
   note.title = notChar ? rig.title : ''
@@ -386,6 +386,9 @@ function clipLabel(id) {
   return PRESET_CLIPS.has(n) ? `${n} (library)` : n
 }
 const animBusy = (m) => !!(m && active(m) && m.task === 'anim')
+// Which skeleton a rigged model has: four-legged animals ("quadruped") only see four-legged library clips.
+const rigKind = (m) => (m && m.result && m.result.rig && m.result.rig.kind) || 'biped'
+const QUAD_GAITS = 'Idle, Walk, Trot, Canter, Gallop and Jump'
 
 async function loadLibrary() {
   if (S.lib || S.libLoading) return
@@ -435,7 +438,8 @@ function renderLib(force = false) {
     $('#lib-work-bar').style.width = `${Math.round(m.progress * 100)}%`
   }
   const canEdit = canManage(m)
-  const sig = JSON.stringify([m && m.id, S.libQuery, S.libCat, picked, busy, canEdit, S.lib && S.lib.ready])
+  const kind = rigKind(m)
+  const sig = JSON.stringify([m && m.id, S.libQuery, S.libCat, picked, busy, canEdit, S.lib && S.lib.ready, kind])
   if (!force && sig === S.libSig) return
   S.libSig = sig
   if (!S.lib) {
@@ -445,10 +449,13 @@ function renderLib(force = false) {
     $('#lib-list').innerHTML = `<div class="lib-none">${S.libLoading ? 'Loading the library…' : 'The animation library isn’t on this PC yet.'}</div>`
     return
   }
-  $('#lib-count').textContent = `${S.lib.ready} animations`
+  const fits = S.lib.clips.filter((c) => (c.rig || 'biped') === kind)
+  $('#lib-count').textContent = `${fits.length} animations${kind === 'quadruped' ? ' for animals' : ''}`
   const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: text } : {})
-  // category chips
-  const cats = [{ cat: 'all', name: 'All', count: S.lib.ready }, ...S.lib.categories]
+  // category chips (only those with clips for this model's skeleton)
+  const myCats = S.lib.categories.filter((c) => (c.rig || 'biped') === kind)
+  if (S.libCat !== 'all' && !myCats.some((c) => c.cat === S.libCat)) S.libCat = 'all'
+  const cats = [{ cat: 'all', name: 'All', count: fits.length }, ...myCats]
   $('#lib-cats').replaceChildren(...cats.map((c) => {
     const b = el('button', `chip${S.libCat === c.cat ? ' on' : ''}`, c.name)
     b.setAttribute('role', 'tab')
@@ -477,7 +484,7 @@ function renderLib(force = false) {
   // the list, grouped by category
   const q = S.libQuery.trim().toLowerCase()
   const words = q.split(/\s+/).filter(Boolean)
-  const shown = S.lib.clips.filter((c) => (S.libCat === 'all' || c.cat === S.libCat) &&
+  const shown = fits.filter((c) => (S.libCat === 'all' || c.cat === S.libCat) &&
     words.every((w) => `${c.name} ${c.group} ${c.catName}`.toLowerCase().includes(w)))
   const frag = document.createDocumentFragment()
   let last = null
@@ -499,7 +506,9 @@ function renderLib(force = false) {
     b.addEventListener('click', () => pick(c.id))
     frag.append(b)
   }
-  if (!shown.length) frag.append(el('div', 'lib-none', 'No animation matches that.'))
+  if (!fits.length && kind === 'quadruped') {
+    frag.append(el('div', 'lib-none', `Four-legged library animations aren’t on this PC yet. This animal already has its own: ${QUAD_GAITS}; pick them in the player.`))
+  } else if (!shown.length) frag.append(el('div', 'lib-none', 'No animation matches that.'))
   $('#lib-list').replaceChildren(frag)
 }
 

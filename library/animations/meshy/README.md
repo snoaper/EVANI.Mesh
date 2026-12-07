@@ -19,3 +19,18 @@ locomotion variants, everyday actions, emotes and gestures, dances. The run stop
 below the floor (`--floor 300`, the owner's "keep 300 credits spare").
 
 E.Mesh retargets these clips onto its own rigged characters (backend/emesh/blender/retarget.py).
+
+## Four-legged clips
+
+`tools/meshy/download_quad.mjs` gets Meshy's 127 four-legged (quadruped) clips the same way: listing is free and is
+kept in `manifest_quadruped.json` (tracked), in priority order (idle, walk, run, jump, then the rest; horse, dog,
+wolf, then the other animals). Before any clip it has Meshy rig a four-legged dummy (E.Mesh's own test horse,
+`dummy_quadruped_mesh.glb`, `animation_type: quadruped`) and saves the rig's bone names (`dummy_quadruped.json`), so
+the clips can be mapped onto E.Mesh's quadruped skeleton by name. Clips go to `clips_quadruped/`. It never buys
+credits and stops at the floor (`--floor 300`). On 7 Dec 2026 the balance was 301, so nothing was downloaded; run it
+again after the monthly credit reset (about 29 Dec): `node tools/meshy/download_quad.mjs --floor 300`.
+
+Meshy's Terms of Use (read 7 Dec 2026) say nothing specific about the animation library. Section 3.1 licenses
+Meshy's animations and rigs ("Service Assets") only as incorporated into, and needed to use, your own output;
+section 3.2 gives paid-plan users ownership of their output (free plan: Meshy owns it, CC BY 4.0 with credit). Keep
+the clips local to E.Mesh; don't publish or share them on their own.

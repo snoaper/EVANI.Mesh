@@ -34,3 +34,5 @@ generated-images/
 library/animations/meshy/*
 !library/animations/meshy/manifest.json
 !library/animations/meshy/README.md
+!library/animations/meshy/manifest_quadruped.json
+!library/animations/meshy/dummy_quadruped.json

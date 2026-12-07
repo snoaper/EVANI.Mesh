@@ -1,5 +1,9 @@
 """Auto-rig a generated character and add preset animations (Idle, Walk, Wave, Jump).
 
+Four-legged animals (a horse, a dog) take their own path: the front picture's pass also checks the model for four
+feet in front and hind pairs (blender/quad_geom.py), and such a model is rigged with E.Mesh's quadruped skeleton and
+given generated gaits (Idle, Walk, Trot, Canter, Gallop, Jump) by blender/quad_build.py instead.
+
 1. Blender draws a flat front picture of the model (rig_render.py, Workbench, headless).
 2. RTMPose (ONNX, CPU) finds the body joints on it; they map straight back to the model's X and Z.
    If no body is found, the mesh's own outline and usual human proportions place the joints.
@@ -189,8 +193,9 @@ class NotACharacter(RuntimeError):
     """The model isn't a standing character, so it isn't rigged: a calm outcome, not a failure."""
 
 
-REFUSAL = ("This doesn't look like a standing character, so it can't be rigged. "
-           "Rigging works on people and creatures standing upright with their arms away from the body.")
+REFUSAL = ("This doesn't look like a standing character or a four-legged animal, so it can't be rigged. "
+           "Rigging works on people and creatures standing upright with their arms away from the body, "
+           "and on animals standing on four separate legs.")
 
 
 # A standing two-legged character is much shallower front to back than it is tall (people and robots measured
@@ -217,10 +222,11 @@ def assess(settings: config.Settings, m, progress=None) -> dict:
     work = (m.path / "rig").resolve()
     work.mkdir(exist_ok=True)
     log = settings.outputs_dir / "logs" / "blender.log"
-    front, meta_path = work / "front.png", work / "front.json"
+    front, meta_path, side = work / "front.png", work / "front.json", work / "side.png"
     if progress:
         progress(0.05, "Picturing the model from the front")
-    export.run_blender(settings.blender, "rig_render.py", ["--in", glb, "--out", front, "--meta", meta_path], log)
+    export.run_blender(settings.blender, "rig_render.py",
+                       ["--in", glb, "--out", front, "--meta", meta_path, "--side", side], log)
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
 
     if progress:
@@ -241,8 +247,63 @@ def assess(settings: config.Settings, m, progress=None) -> dict:
                 joints["face_unused"] = {k: world.pop(k) for k in FACE if k in world}
                 world["nose"] = head_from_outline(world, meta)
     standing = standing_shape(meta, joints["source"])
-    return {"standing": standing, "reason": None if standing else REFUSAL, "joints": joints, "meta": meta,
-            "note": note, "front": front}
+    quad = meta.get("quadruped") or {}
+    kind = "biped" if standing else "quadruped" if quad.get("quadruped") else None
+    return {"standing": kind is not None, "kind": kind, "reason": None if kind else REFUSAL, "joints": joints,
+            "meta": meta, "note": note, "front": front, "side": side if kind == "quadruped" else None,
+            "quadruped": quad}
+
+
+BONE_COLOUR = {"Left": (255, 179, 92), "Right": (122, 167, 255)}
+
+
+def draw_side(side: Path, joints: dict, meta: dict, out: Path) -> None:
+    """A four-legged model's skeleton on its side picture: bones as lines, joints as dots (left legs orange,
+    right legs blue, spine, neck, head and tail green)."""
+    from PIL import Image, ImageDraw
+    sm = meta["side"]
+    size, ortho = meta["size"], sm["ortho_scale"]
+    to_px = lambda y, z: ((y - sm["center_y"]) / ortho * size + size / 2, size / 2 - (z - sm["center_z"]) / ortho * size)  # noqa: E731
+    im = Image.open(side).convert("RGBA")
+    bg = Image.new("RGBA", im.size, (40, 44, 52, 255))
+    bg.alpha_composite(im)
+    d = ImageDraw.Draw(bg)
+    order = sorted(joints, key=lambda n: 0 if n.startswith("Right") else 2 if n.startswith("Left") else 1)
+    for n in order:
+        hx, hy, hz, tx, ty, tz = joints[n]
+        col = next((c for k, c in BONE_COLOUR.items() if n.startswith(k)), (90, 209, 168))
+        a, b = to_px(hy, hz), to_px(ty, tz)
+        d.line([a, b], fill=col + (255,), width=3)
+        d.ellipse([a[0] - 4, a[1] - 4, a[0] + 4, a[1] + 4], fill=col + (255,))
+    bg.convert("RGB").save(out)
+
+
+def rig_quadruped(settings: config.Settings, m, a: dict, progress) -> dict:
+    """Rig a four-legged animal: E.Mesh's quadruped skeleton, per-leg skin and generated gaits (quad_build.py)."""
+    work = (m.path / "rig").resolve()
+    log = settings.outputs_dir / "logs" / "blender.log"
+    glb = (m.path / m.files["glb"]).resolve()
+    progress(0.4, "Fitting a four-legged skeleton, skin and gaits")
+    out = (m.path / "rigged.glb").resolve()
+    report_path = work / "rig.json"
+    export.run_blender(settings.blender, "quad_build.py", ["--in", glb, "--out", out, "--report", report_path], log,
+                       timeout=2400)
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    if a.get("side") and Path(a["side"]).exists() and "side" in a["meta"] and not report.get("turned"):
+        draw_side(Path(a["side"]), report["joints"], a["meta"], work / "joints.png")
+        m.files["rigjoints"] = "rig/joints.png"
+    info = export.glb_info(out)
+    if not info["skins"] or not info["animations"]:
+        raise RuntimeError("The animated model came out without a skeleton or clips.")
+    m.files["rigged"] = out.name
+    m.files.pop("rigfbx", None)
+    progress(1.0, "Rigged")
+    checks = report.get("checks", {})
+    return {"kind": "quadruped", "joints_from": "quadruped", "repaired": [], "weights": report.get("weights"),
+            "coverage": report.get("coverage"), "max_influences": report.get("max_influences"),
+            "wrong_bends": sum(c.get("wrong_bends", 0) for c in checks.values()),
+            "stretch": report.get("stretch"), "turned": report.get("turned", 0),
+            "clips": info["animations"], "joints": info["joints"], "bytes": info["bytes"]}
 
 
 def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
@@ -252,6 +313,8 @@ def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
     a = assess(settings, m, progress)
     if not a["standing"]:
         raise NotACharacter(REFUSAL)
+    if a["kind"] == "quadruped":
+        return rig_quadruped(settings, m, a, progress)
     joints, meta, note, front = a["joints"], a["meta"], a["note"], a["front"]
     (work / "joints.json").write_text(json.dumps({k: v for k, v in joints.items() if k != "face_unused"}, indent=1),
                                       encoding="utf-8")
@@ -283,7 +346,7 @@ def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
     m.files["rigged"] = out.name
     m.files.pop("rigfbx", None)
     progress(1.0, "Rigged")
-    return {"joints_from": report["source"], "repaired": report.get("repaired", []), "pose_note": note,
+    return {"kind": "biped", "joints_from": report["source"], "repaired": report.get("repaired", []), "pose_note": note,
             "face_note": joints.get("face"), "knees_placed": joints.get("knees_placed", []), "weights": report.get("weights"),
             "coverage": report.get("coverage"), "heat_coverage": report.get("heat_coverage"),
             "clips": info["animations"], "joints": info["joints"],
