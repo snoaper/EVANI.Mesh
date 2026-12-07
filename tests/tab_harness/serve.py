@@ -17,6 +17,7 @@ import json
 import mimetypes
 import os
 import shutil
+import subprocess
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -110,6 +111,21 @@ class H(BaseHTTPRequestHandler):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, dst)
                 return self.send(200, {"path": to, "size": dst.stat().st_size})
+            if u.path.startswith("/service/"):
+                # Evani.App's launcher hook (evani.service.*): runs exactly `emesh.cmd ctl <verb>`, one of four verbs,
+                # nothing from the page. EMESH_HARNESS_SERVICE_ARGS adds the test's own port and the mock engine.
+                verb = u.path.rsplit("/", 1)[1]
+                if verb not in ("status", "start", "stop", "install"):
+                    return self.send(400, {"error": "unknown verb"})
+                extra = os.environ.get("EMESH_HARNESS_SERVICE_ARGS", "").split()
+                if verb in ("status", "stop", "install"):
+                    extra = [a for i, a in enumerate(extra) if a != "--engine" and (i == 0 or extra[i - 1] != "--engine")]
+                # One verbatim command line (as Node's windowsVerbatimArguments): cmd /s strips the outer quotes.
+                r = subprocess.run(f'cmd.exe /d /s /c ""{REPO / "emesh.cmd"}" ctl {verb} {" ".join(extra)}"',
+                                   cwd=str(REPO), capture_output=True, text=True, timeout=60,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                lines = [x for x in r.stdout.splitlines() if x.strip()]
+                return self.send(200, json.loads(lines[-1]) if lines else {"ok": False, "state": "error", "message": r.stderr[-300:]})
             if u.path == "/gen":
                 out = PROJECT / "generated-images"
                 out.mkdir(exist_ok=True)

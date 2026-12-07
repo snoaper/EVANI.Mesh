@@ -87,4 +87,35 @@
       },
     },
   }
+  // Evani.App's launcher hook for E.Mesh, picked with ?service=<mode> on the page address:
+  //   real       each call runs `emesh.cmd ctl <verb>` through serve.py, as Evani.App does
+  //   installing / not-installed / install-failed   fixed answers, for the install screens
+  //   (left out) no hook: an Evani.App that can't start E.Mesh from the tab yet
+  const mode = new URLSearchParams(location.search).get('service')
+  const calls = (window.__fakeEvani.service = [])
+  const DL = 'about 30 GB to download (18 GB model weights, 12 GB Python packages and tools); needs 35 GB free'
+  const FAKE = {
+    installing: { ok: true, state: 'installing', port: 8931, download: DL, install: { step: 5, steps: 7, pct: 42, text: 'Downloading the model weights' } },
+    'not-installed': { ok: true, state: 'not-installed', port: 8931, download: DL, message: 'E.Mesh is not installed on this PC yet.' },
+    'install-failed': { ok: true, state: 'install-failed', port: 8931, download: DL, message: 'The install did not finish: no internet connection.' },
+  }
+  if (mode === 'real') {
+    const t0 = Date.now()
+    const call = (verb) => async () => {
+      const entry = { verb, at: Date.now() - t0 }
+      calls.push(entry)
+      const answer = await (await fetch(`/service/${verb}`, { method: 'POST', body: '{}' })).json()
+      Object.assign(entry, { ms: Date.now() - t0 - entry.at, state: answer.state })
+      return answer
+    }
+    window.evani.service = { status: call('status'), start: call('start'), stop: call('stop'), install: call('install') }
+  } else if (FAKE[mode]) {
+    let answer = FAKE[mode]
+    const call = (verb) => async () => {
+      calls.push(verb)
+      if (verb === 'install') answer = FAKE.installing
+      return answer
+    }
+    window.evani.service = { status: call('status'), start: call('start'), stop: call('stop'), install: call('install') }
+  }
 })()

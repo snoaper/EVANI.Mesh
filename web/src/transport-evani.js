@@ -96,9 +96,79 @@ export class EvaniTransport {
   async health() {
     const s = await this.readStatus()
     if (!s) return { ok: false, reason: 'not-started' }
+    if (s.server.state === 'stopped') return { ok: false, reason: 'stopped', server: s.server }
+    // The server writes its heartbeat every 3 s: two missed beats and a bit mean it is gone.
     const age = Date.now() / 1000 - (s.server.alive_at || 0)
-    if (age > 15) return { ok: false, reason: 'stopped', server: s.server }
+    if (age > 9) return { ok: false, reason: 'stopped', server: s.server }
     return { ok: true, server: s.server }
+  }
+
+  // Evani.App's launcher for E.Mesh (status, start, stop, install), when this Evani.App has it. It only ever runs
+  // E.Mesh's own launcher with one of those four words (backend/emesh/launcher.py); the tab passes nothing else.
+  get service() {
+    const svc = window.evani && window.evani.service
+    return svc && typeof svc.start === 'function' && typeof svc.status === 'function' ? svc : null
+  }
+
+  // One status call at a time, never holding the page up: on a busy PC one can take seconds and the page looks
+  // every 1.5 s, so after the first answer the last one stands in while the next is fetched.
+  async serviceStatus() {
+    if (!this.service) return null
+    if (!this.svcPending) {
+      const seq = (this.svcSeq = this.svcSeq || 0)
+      this.svcPending = (async () => {
+        try {
+          const r = await this.service.status()
+          if (seq === this.svcSeq) this.keepService(r) // an answer from before a Start or Stop is old news
+        } catch (e) {
+          this.svcLast = null
+        } finally {
+          this.svcPending = null
+        }
+        return this.svcLast
+      })()
+    }
+    return this.svcLast === undefined ? this.svcPending : this.svcLast
+  }
+
+  keepService(r) {
+    if (r && typeof r === 'object' && typeof r.state === 'string') this.svcLast = r
+    return r
+  }
+
+  // Start, Stop or Install: its own answer is the newest; a status answer asked for before it ends is dropped.
+  async serviceAct(verb) {
+    this.svcSeq = (this.svcSeq || 0) + 1
+    const r = await this.service[verb]()
+    this.svcSeq++
+    return this.keepService(r)
+  }
+
+  async startServer() {
+    if (!this.service) throw new Error('This Evani.App can’t start E.Mesh from the tab yet.')
+    return this.serviceAct('start')
+  }
+
+  async installServer() {
+    if (!this.service || typeof this.service.install !== 'function') throw new Error('This Evani.App can’t install E.Mesh from the tab yet.')
+    return this.serviceAct('install')
+  }
+
+  // Stop at once: Evani.App's launcher ends the whole process tree from outside; without it, the server is
+  // asked through the tab's mailbox and ends its own tree (the worker on the graphics card included).
+  async stopServer() {
+    if (this.service && typeof this.service.stop === 'function') {
+      try {
+        return await this.serviceAct('stop')
+      } catch (e) {
+        /* fall back to the mailbox */
+      }
+    }
+    const top = await window.evani.files.list('')
+    const file = (top.entries || []).filter((e) => e.type === 'file' && e.size > 0 && e.size < 1024 * 1024).sort((a, b) => a.size - b.size)[0]
+    if (!file) throw new Error('E.Mesh could not be asked to stop from this project.')
+    await this.request('stop', {}, file.name)
+    return { ok: true }
   }
 
   async listModels(online) {
@@ -178,7 +248,7 @@ export class EvaniTransport {
       }
       await sleep(700)
     }
-    throw new Error('The E.Mesh server did not answer. Is it running? Start it with "emesh" in the EVANI.Mesh folder.')
+    throw new Error('E.Mesh did not answer. Is it running? Press Start E.Mesh.')
   }
 
   // views: more pictures of the same object from other angles (project pictures), up to 3. Each is copied

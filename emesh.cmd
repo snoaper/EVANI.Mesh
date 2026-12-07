@@ -9,6 +9,7 @@ set "PY=%ROOT%.venv\Scripts\python.exe"
 set "PYTHONPATH=%ROOT%backend"
 set "PYTHONUTF8=1"
 set "CMD=%~1"
+set "SUB=%~2"
 if "%CMD%"=="" set "CMD=start"
 
 set "ARGS="
@@ -22,8 +23,43 @@ goto collect
 if /I "%CMD%"=="setup" goto setup
 if /I "%CMD%"=="start" goto start
 if /I "%CMD%"=="test" goto test
-echo Usage: emesh [start^|setup^|test]
+if /I "%CMD%"=="ctl" goto ctl
+echo Usage: emesh [start^|setup^|test^|ctl status^|ctl start^|ctl stop^|ctl install]
 exit /b 2
+
+:ctl
+rem Evani.App's E.Mesh tab: status, start, stop, install (backend\emesh\launcher.py). Prints one JSON line.
+rem Any Python runs the launcher (it uses the standard library only); setup's own Python 3.11 comes later.
+set "EMESH_ROOT=%ROOT%"
+set "CTLPY="
+if exist "%PY%" set "CTLPY="%PY%""
+if not defined CTLPY (
+  py -3 -c "import sys" >nul 2>nul
+  if not errorlevel 1 set "CTLPY=py -3"
+)
+if not defined CTLPY (
+  python -c "import sys" >nul 2>nul
+  if not errorlevel 1 set "CTLPY=python"
+)
+if not defined CTLPY if exist "%ROOT%vendor\uv\uv.exe" (
+  for /f "delims=" %%P in ('"%ROOT%vendor\uv\uv.exe" python find 3.11 2^>nul') do set "CTLPY="%%P""
+)
+if not defined CTLPY if /I "%SUB%"=="install" (
+  rem No Python on this PC: fetch uv (a single program, MIT/Apache) and let it bring Python 3.11.
+  if not exist "%ROOT%vendor\uv\uv.exe" powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "$ErrorActionPreference='Stop'; $d=Join-Path $env:EMESH_ROOT 'vendor\uv'; New-Item -ItemType Directory -Force $d | Out-Null; $z=Join-Path $d 'uv.zip'; Invoke-WebRequest -UseBasicParsing 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile $z; Expand-Archive -Force $z $d; Remove-Item $z" >nul 2>nul
+  if exist "%ROOT%vendor\uv\uv.exe" "%ROOT%vendor\uv\uv.exe" python install 3.11 >nul 2>nul
+  if exist "%ROOT%vendor\uv\uv.exe" for /f "delims=" %%P in ('"%ROOT%vendor\uv\uv.exe" python find 3.11 2^>nul') do set "CTLPY="%%P""
+)
+if not defined CTLPY (
+  if /I "%SUB%"=="install" (
+    echo {"ok": false, "state": "install-failed", "message": "E.Mesh could not get Python 3.11 on this PC. Check the internet connection and try again."}
+  ) else (
+    echo {"ok": true, "state": "not-installed", "message": "E.Mesh is not installed on this PC yet."}
+  )
+  exit /b 0
+)
+%CTLPY% "%ROOT%backend\emesh\launcher.py" %ARGS%
+exit /b %ERRORLEVEL%
 
 :setup
 rem Hardware first (hardware_spec.json): on a PC that can't run E.Mesh, nothing is installed or downloaded.

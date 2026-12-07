@@ -79,9 +79,13 @@ emesh
 ```
 
 Then open the **E.Mesh** tab in Evani.App, or go to <http://127.0.0.1:8931/app/>. The server listens on 127.0.0.1 only.
-It doesn't start by itself after a restart of the PC: run `emesh` again. While it is off, the tab's status line says
-*"E.Mesh server is not running: start it with "emesh" in the EVANI.Mesh folder"*.
-`Ctrl+C` stops it. `emesh test` runs the quick tests.
+It never starts by itself (not with Windows, not with Evani.App). `Ctrl+C` stops it. `emesh test` runs the quick tests.
+
+**From the tab, with no terminal.** While E.Mesh is off, the tab shows a big **Start E.Mesh** button in the middle;
+while it runs, **Stop E.Mesh** sits beside the short status at the top right and stops it at once (any job that runs
+ends, the graphics card is freed). On a PC without E.Mesh the middle of the tab offers **Install E.Mesh** with the
+download size, and shows the install's progress. Start and Install need an Evani.App with the E.Mesh launcher hook;
+Stop works with any. Behind them is `emesh ctl status|start|stop|install`: see [docs/server-control.md](docs/server-control.md).
 
 ## Using it
 
@@ -360,9 +364,10 @@ same camera (textured and clay).
 ## Layout
 
 ```
-emesh.cmd             setup / start / test
+emesh.cmd             setup / start / test / ctl (the tab's install, start, stop and status)
 setup/setup.py        card check, environment, weights, Blender
-backend/emesh/        server.py (API + page), jobs.py (history + one-at-a-time queue), tab_bridge.py (the tab's mailbox),
+backend/emesh/        server.py (API + page), launcher.py (ctl: start, stop the process tree, install, status),
+                      jobs.py (history + one-at-a-time queue), tab_bridge.py (the tab's mailbox),
                       engines/ (TRELLIS.2 worker, stand-in), export.py (GLB checks, OBJ, FBX), rig/ (pose finder + rigging),
                       blender/ (headless Blender scripts)
                       codegen/ (Convert to code: fit, parts, seeds, the program's runtime), code_job.py (its server job)

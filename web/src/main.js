@@ -4,6 +4,7 @@ import { HttpTransport } from './transport-http.js'
 import { EvaniTransport } from './transport-evani.js'
 import { checkTab } from './hardware.js'
 import { CodePanel } from './code.js'
+import { serverState, cardFor } from './server-control.js'
 
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => Array.from(document.querySelectorAll(s))
@@ -37,6 +38,8 @@ const S = {
   wantPlay: null, // the picked clip to play once it is loaded
   clipKeys: new Map(), // library clip name -> the file version loaded into the viewer
   syncing: false,
+  // The server's state (server-control.js): when Start or Stop was pressed, and what Evani.App's launcher said.
+  srv: { view: null, starting: 0, stopping: 0, wasOnline: false, service: null, busy: false },
 }
 
 const MAX_PICTURES = 4 // pictures of one object per model, the chosen one included
@@ -74,7 +77,7 @@ function ago(t) {
 const selected = () => S.models.find((m) => m.id === S.selectedId) || null
 const active = (m) => m && (m.state === 'queued' || m.state === 'running')
 const canManage = (m) => S.online && !!m && (!inEvani || T.canManage(m))
-const START_SERVER = 'Start the E.Mesh server with "emesh" in the EVANI.Mesh folder.'
+const START_SERVER = 'E.Mesh is stopped: press Start E.Mesh in the middle of the tab.'
 const serverActionHint = () => S.online ? 'The E.Mesh server has not loaded this saved model yet.' : START_SERVER
 // A readable name from a file name: 'SES-how-to-keep-apples' -> 'How to keep apples',
 // 'Screenshot 2026-12-04 135214' -> 'Screenshot, 4 Dec 2026'. The full name stays on hover.
@@ -104,23 +107,93 @@ function taskWords(m) {
 }
 
 // ------------------------------------------------------------------ status and history
+// The pill is a short live status only (stopped, starting, running, installing, error); the details are on hover.
 function renderStatus() {
   const box = $('#status')
   const text = $('#status-text')
-  box.classList.remove('ok', 'working', 'off')
-  if (!S.online) {
-    box.classList.add('off')
-    text.textContent = inEvani
-      ? 'E.Mesh server is not running: start it with "emesh" in the EVANI.Mesh folder'
-      : 'E.Mesh server is not answering'
-  } else {
+  const view = S.srv.view || serverState({})
+  box.classList.remove('ok', 'working', 'off', 'starting', 'stopping', 'installing')
+  // 'working', not 'busy': .busy is the progress overlay over the viewer.
+  const cls = { running: S.server?.busy ? 'working' : 'ok', starting: 'starting', stopping: 'stopping', installing: 'installing' }
+  box.classList.add(cls[view.state] || 'off')
+  text.textContent = view.pill
+  let more = view.note || ''
+  if (view.state === 'running') {
     const s = S.server || {}
     const card = s.gpu ? s.gpu.replace(/^NVIDIA\s+/i, '').replace(/GeForce\s+/i, '') : 'no graphics card'
-    // 'working', not 'busy': .busy is the progress overlay over the viewer.
-    box.classList.add(s.busy ? 'working' : 'ok')
-    text.textContent = `${s.busy ? 'Working' : 'Ready'} · ${s.model || s.engine} · ${card}${s.blender ? '' : ' · rigging needs setup'}`
+    more = `${s.busy ? 'Working' : 'Ready'} · ${s.model || s.engine} · ${card}${s.blender ? '' : ' · rigging needs setup'}`
   }
-  text.title = text.textContent
+  box.title = more ? `E.Mesh: ${view.pill}. ${more}` : `E.Mesh: ${view.pill}`
+  text.title = box.title
+  $('#srv-stop').hidden = !view.canStop
+  $('#srv-stop').disabled = false // Stop always works, even while a Start is still on its way
+}
+
+// The big centred card over the work area: Install, Start, the install's progress, or how it stopped.
+function renderServerCard() {
+  const view = S.srv.view || serverState({})
+  const svc = S.srv.service
+  const canStart = !!T.service
+  const c = cardFor(view, { canStart, downloadWords: svc?.download || '' })
+  const box = $('#srv')
+  box.hidden = !c.title
+  box.dataset.state = view.state
+  if (!c.title) return
+  const set = (id, text) => {
+    const el = $(id)
+    el.hidden = !text
+    el.textContent = text || ''
+  }
+  $('#srv-title').textContent = c.title
+  set('#srv-note', c.note)
+  set('#srv-text', c.text)
+  set('#srv-small', c.small)
+  set('#srv-hint', c.hint)
+  $('#srv-spin').hidden = !c.spin
+  $('#srv-bar-box').hidden = c.bar == null
+  if (c.bar != null) $('#srv-bar').style.width = `${Math.max(2, Math.min(100, c.bar))}%`
+  const go = $('#srv-go')
+  go.hidden = !c.button
+  go.textContent = c.button || ''
+  go.dataset.action = c.action || ''
+  go.disabled = !!c.disabled || S.srv.busy
+}
+
+async function serverAction(action) {
+  if (S.srv.busy && action !== 'stop') return
+  S.srv.busy = true
+  renderStatus()
+  renderServerCard()
+  try {
+    if (action === 'stop') {
+      S.srv.stopping = Date.now()
+      S.srv.starting = 0
+      S.srv.view = serverState({ health: { ok: true, server: S.server || {} }, stopping: S.srv.stopping })
+      renderStatus()
+      renderServerCard()
+      await T.stopServer()
+    } else if (action === 'start') {
+      S.srv.starting = Date.now()
+      S.srv.stopping = 0
+      S.srv.wasOnline = false
+      S.srv.view = serverState({ starting: S.srv.starting })
+      renderStatus()
+      renderServerCard()
+      const r = await T.startServer()
+      if (r && r.ok === false) throw new Error(r.message || 'E.Mesh did not start.')
+    } else if (action === 'install') {
+      const r = await T.installServer()
+      if (r && r.ok === false) throw new Error(r.message || 'The install did not start.')
+      S.srv.service = r && r.state ? r : S.srv.service
+    }
+  } catch (e) {
+    if (action === 'start') S.srv.starting = 0
+    if (action === 'stop') S.srv.stopping = 0
+    msg(e.message, true)
+  } finally {
+    S.srv.busy = false
+  }
+  refresh()
 }
 
 async function thumb(m) {
@@ -895,9 +968,22 @@ async function promptGo() {
 
 // ------------------------------------------------------------------ polling
 async function refresh() {
-  const h = await T.health()
-  S.online = h.ok
+  const [h, service] = await Promise.all([T.health(), T.serviceStatus ? T.serviceStatus() : null])
+  S.srv.service = service
+  const view = serverState({ health: h, service, starting: S.srv.starting, stopping: S.srv.stopping, wasOnline: S.srv.wasOnline })
+  S.srv.view = view
+  if (view.state === 'running') {
+    S.srv.starting = 0
+    S.srv.wasOnline = true
+  } else if (view.state === 'stopped' || view.state === 'error') {
+    // Keep the Stop in mind until the server's own heartbeat is gone too (up to 9 s), or the old heartbeat
+    // would show it running again for a moment.
+    if (!h.ok) S.srv.stopping = 0
+    if (view.state === 'error') S.srv.starting = 0
+  }
+  S.online = view.state === 'running'
   S.server = h.server || S.server
+  renderServerCard()
   if (h.ok || inEvani) {
     try {
       S.models = await T.listModels(h.ok)
@@ -921,6 +1007,9 @@ async function refresh() {
 }
 
 function wire() {
+  // Stop is at once, no "are you sure": it ends any job that runs (the owner's choice, Dec 2026).
+  $('#srv-stop').addEventListener('click', () => serverAction('stop'))
+  $('#srv-go').addEventListener('click', (e) => serverAction(e.currentTarget.dataset.action || 'start'))
   $$('.create > .seg .seg-btn').forEach((b) => b.addEventListener('click', () => {
     $$('.create > .seg .seg-btn').forEach((x) => x.classList.toggle('on', x === b))
     $('.src-picture').hidden = b.dataset.src !== 'picture'

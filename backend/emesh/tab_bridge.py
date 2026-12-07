@@ -171,7 +171,7 @@ def tab_parts(model: Model, path: Path, st, project: Path) -> list[Path]:
 
 class TabBridge:
     def __init__(self, store: JobStore, tasks: TaskQueue, roots: list[Path], server_info, interval: float = 1.0,
-                 anim_queue: TaskQueue | None = None, library=None, home: Path | None = None):
+                 anim_queue: TaskQueue | None = None, library=None, home: Path | None = None, on_stop=None):
         self.store = store
         self.tasks = tasks
         self.anim_queue = anim_queue      # library animations are fitted on this queue (the CPU one)
@@ -179,6 +179,7 @@ class TabBridge:
         self.library_written: dict[str, tuple] = {}
         self.roots = [Path(r).resolve() for r in roots]
         self.home = home
+        self.on_stop = on_stop              # callable: stops the whole server (the tab's Stop E.Mesh)
         self.server_info = server_info      # callable -> dict
         self.interval = interval
         self.projects: dict[str, Path] = {}  # folder key -> project path
@@ -303,6 +304,11 @@ class TabBridge:
         cmd, p = req["cmd"], req["params"]
         if cmd == "hello":
             return {"ok": True}
+        if cmd == "stop":
+            if not self.on_stop:
+                return {"ok": False, "error": "This server can't be stopped from the tab."}
+            self.on_stop()
+            return {"ok": True, "stopping": True}
         if cmd == "gen":
             if req["ext"] not in IMAGE_EXT:
                 return {"ok": False, "error": "That file is not a PNG, JPG or WebP picture."}
@@ -388,7 +394,15 @@ class TabBridge:
                 if _inside(m.path, project):
                     self.dirty.add(key)
 
-    def write_status(self, key: str, project: Path) -> None:
+    def final_status(self) -> None:
+        """The last status.json for every project, saying the server stopped (the tab shows Start at once)."""
+        self.stop_flag.set()
+        with self.lock:
+            projects = dict(self.projects)
+        for key, project in projects.items():
+            self.write_status(key, project, {"state": "stopped", "stopped_at": time.time(), "alive_at": 0})
+
+    def write_status(self, key: str, project: Path, server_extra: dict | None = None) -> None:
         tab = project / TAB_DIR
         try:
             tab.mkdir(parents=True, exist_ok=True)
@@ -404,7 +418,7 @@ class TabBridge:
         with self.lock:
             answers = dict(self.answers.get(key, {}))
         status = {
-            "server": {**self.server_info(), "alive_at": time.time()},
+            "server": {**self.server_info(), "alive_at": time.time(), **(server_extra or {})},
             "project": project.name,
             "requests": answers,
             "models": models,

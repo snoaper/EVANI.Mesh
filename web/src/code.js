@@ -486,7 +486,7 @@ export class CodePanel {
     words.classList.toggle('bad', !converting && (!!this.err || (m.state === 'failed' && m.task === 'code' && !f)))
     go.disabled = !S.online || !can || busyOther
     go.textContent = !S.online ? 'Start E.Mesh to convert' : f ? 'Convert again' : `Convert (${tier.label.toLowerCase()})`
-    go.title = !S.online ? 'Start the E.Mesh server with "emesh" in the EVANI.Mesh folder.' : !can ? 'The E.Mesh server has not loaded this saved model yet.' : busyOther ? 'This model is busy' : ''
+    go.title = !S.online ? 'E.Mesh is stopped: press Start E.Mesh in the middle of the tab.' : !can ? 'The E.Mesh server has not loaded this saved model yet.' : busyOther ? 'This model is busy' : ''
 
     // Seed controls: live once a program that varies is on show.
     const varies = showing && !!this.view.model.vary

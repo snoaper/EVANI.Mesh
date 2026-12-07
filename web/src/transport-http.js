@@ -27,6 +27,14 @@ export class HttpTransport {
     }
   }
 
+  // The local page can stop the server it is served by (it can't start it again: use the Evani tab or emesh.cmd).
+  get service() { return null }
+  async serviceStatus() { return null }
+  async stopServer() {
+    const r = await fetch(this.base + '/api/shutdown', { method: 'POST', headers: { 'X-EMesh': 'stop' } })
+    return json(r)
+  }
+
   async listModels() {
     const items = await json(await fetch(this.base + '/api/models', { cache: 'no-store' }))
     return items.map((m) => ({ ...m, files: Object.fromEntries(Object.entries(m.urls || {}).map(([k, url]) => [k, { url, size: (m.sizes || {})[k] || 0, name: url.split('/').pop() }])) }))

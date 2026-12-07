@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
 import threading
@@ -13,12 +14,12 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, anim_library, code_job, config, export, gpu, hardware
+from . import __version__, anim_library, code_job, config, export, gpu, hardware, launcher
 from .engines import make as make_engine
 from .jobs import ACTIVE, JobStore, Model, TaskQueue
 from .tab_bridge import IMAGE_EXT, MODEL_DIR, TabBridge, _write_json, discover_project_models, model_entry, read_catalog
@@ -79,9 +80,32 @@ class App:
                                    cancel_hooks={"code": self.code.cancel}, name="emesh-cpu-queue",
                                    prepare=self.prepare_model)
         self.bridge = TabBridge(self.store, self.queue, settings.project_roots, self.info,
-                                anim_queue=self.cpu_queue, library=lambda: anim_library.library(settings), home=self.project)
+                                anim_queue=self.cpu_queue, library=lambda: anim_library.library(settings), home=self.project,
+                                on_stop=self.stop_server)
         self._gpu_cache = (0.0, {})
         self._hardware: dict | None = None
+        self.stopping = False
+
+    def stop_server(self, delay: float = 0.2) -> None:
+        """Stops E.Mesh at once (the tab's Stop, or POST /api/shutdown); running jobs end with it.
+
+        The tab is told first (status.json says stopped), then everything this server started (the TRELLIS.2
+        worker on the graphics card, Blender, the converter) is ended by PID, then the server itself."""
+        if self.stopping:
+            return
+        self.stopping = True
+
+        def run() -> None:
+            time.sleep(delay)  # lets the answer to the request reach the tab
+            try:
+                launcher.mark_stopped(self.settings, "stopped", self.settings.port)
+                launcher.clear_server_record(self.settings)
+                self.bridge.final_status()
+            finally:
+                launcher.kill_tree(os.getpid(), include_root=False, wait=3)
+                os._exit(0)
+
+        threading.Thread(target=run, name="emesh-stop", daemon=True).start()
 
     def model_project(self, m: Model) -> Path:
         if m.path.parent.parts[-3:] == MODEL_DIR.parts[-3:]:
@@ -133,6 +157,8 @@ class App:
             "quality_default": self.settings.quality_default,
             "hardware": self.hardware(),
             "url": f"http://127.0.0.1:{self.settings.port}/",
+            "pid": os.getpid(),
+            "state": "stopping" if self.stopping else "running",
         }
 
     # ---------------------------------------------------------------- tasks
@@ -290,6 +316,14 @@ def create_app(settings: config.Settings | None = None, engine: str | None = Non
     @api.get("/api/health")
     def health():
         return state.info()
+
+    @api.post("/api/shutdown")
+    def shutdown(x_emesh: str | None = Header(default=None)):
+        # Another web page can't send this header without a CORS check this server never passes.
+        if x_emesh != "stop":
+            raise HTTPException(403, "Stop needs the X-EMesh: stop header.")
+        state.stop_server()
+        return {"ok": True, "pid": os.getpid()}
 
     @api.get("/api/models")
     def list_models():
@@ -510,7 +544,12 @@ def main() -> None:
         threading.Thread(target=app.state.emesh.backfill_characters, name="emesh-character-check", daemon=True).start()
     print(f"E.Mesh is running: http://127.0.0.1:{settings.port}/  (press Ctrl+C to stop)", flush=True)
     threading.current_thread().name = "emesh-main"
-    uvicorn.run(app, host="127.0.0.1", port=settings.port, log_level="warning")
+    launcher.write_server_record(settings, settings.port)  # how stop and status find this server, however it started
+    try:
+        uvicorn.run(app, host="127.0.0.1", port=settings.port, log_level="warning")
+    finally:
+        launcher.clear_server_record(settings)
+        launcher.mark_stopped(settings, "stopped", settings.port)
 
 
 if __name__ == "__main__":

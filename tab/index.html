@@ -26,8 +26,24 @@
 <div class="app" id="app">
   <header class="top">
     <div class="brand"><span class="logo" aria-hidden="true">&#9650;</span> E.Mesh <span class="sub">picture to 3D, on this PC</span></div>
-    <div class="status" id="status"><span class="dot"></span><span id="status-text">Connecting&hellip;</span></div>
+    <div class="srv-top">
+      <div class="status" id="status" role="status"><span class="dot"></span><span id="status-text">Connecting&hellip;</span></div>
+      <button class="btn srv-stop" id="srv-stop" type="button" title="Stops E.Mesh now: any job that runs ends and the graphics card is freed" hidden>Stop E.Mesh</button>
+    </div>
   </header>
+
+  <section class="srv" id="srv" aria-label="E.Mesh server" aria-live="polite" hidden>
+    <div class="srv-card">
+      <div class="srv-spin" id="srv-spin" aria-hidden="true" hidden></div>
+      <h2 id="srv-title"></h2>
+      <p class="srv-note" id="srv-note" hidden></p>
+      <p class="srv-text" id="srv-text"></p>
+      <div class="bar srv-bar" id="srv-bar-box" hidden><div class="bar-fill" id="srv-bar"></div></div>
+      <button class="btn primary srv-go" id="srv-go" type="button" hidden></button>
+      <p class="srv-small" id="srv-small" hidden></p>
+      <p class="srv-hint" id="srv-hint" hidden></p>
+    </div>
+  </section>
 
   <section class="panel create" aria-label="Create">
     <div class="seg" role="tablist">

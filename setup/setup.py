@@ -53,6 +53,11 @@ EXTRA_MODELS = {
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+def mark(step: int) -> None:
+    """A step marker for the launcher's install progress (launcher.INSTALL_STEPS: 1 check ... 7 verify)."""
+    print(f"@@step {step}", flush=True)
+
+
 def say(text: str) -> None:
     print(f"[setup] {text}", flush=True)
 
@@ -302,12 +307,17 @@ def main() -> None:
         raise SystemExit("[setup] " + choice.reason)
     settings = config.load()
     say(f"Model weights folder: {settings.models_dir}")
+    mark(3)
     step_trellis_code(settings)
+    mark(4)
     step_packages(settings, choice)
     if not args.skip_weights:
+        mark(5)
         step_weights(settings)
     if not args.skip_blender:
+        mark(6)
         step_blender(settings)
+    mark(7)
     ok = step_verify(settings)
     config.write_local({"setup_done": ok, "setup_at": time.time()})
     say("Setup finished." if ok else "Setup finished, but the check above found a problem.")

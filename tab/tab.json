@@ -1,0 +1,41 @@
+{
+  "id": "emesh",
+  "name": "E.Mesh",
+  "version": "0.5.0",
+  "apiVersion": 1,
+  "entry": "index.html",
+  "description": "Turns pictures or words into textured 3D models with rigging and animation, and converts a model into one small seeded HTML program. Start, Stop and Install E.Mesh from the tab; saved models open with it off. Needs an NVIDIA card with 8 GB or more and 32 GB RAM.",
+  "permissions": {
+    "tools": [
+      "resource_check"
+    ],
+    "network": []
+  },
+  "abilities": {
+    "files": {
+      "reason": "Reads this project's pictures, the 3D models E.Mesh makes and its animation library list, and hands pictures and requests to the E.Mesh server through its own folder."
+    },
+    "images": {
+      "reason": "Makes a picture from your words with your signed-in ChatGPT plan, so this PC can turn it into a 3D model.",
+      "budget": {
+        "images": 20,
+        "minutes": 180
+      }
+    },
+    "agents": {
+      "reason": "Starts one helper when you press Send to Evani.commons (packs and checks; nothing is uploaded without your click) or AI touch-up (polishes the code; uses tokens).",
+      "budget": {
+        "agents": 6,
+        "turns": 24,
+        "minutes": 180,
+        "parallel": 2
+      }
+    },
+    "run": {
+      "reason": "Your click on Prepare the preview or Start the touch-up starts that one helper."
+    },
+    "service": {
+      "reason": "Starts, stops and installs E.Mesh on this PC when you click Start, Stop or Install."
+    }
+  }
+}
