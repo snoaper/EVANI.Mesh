@@ -1,12 +1,13 @@
 // Start and Stop E.Mesh from the tab, end to end: the tab page in a hidden, muted Chrome behind the tab's content
 // policy, with a stand-in for Evani.App's launcher hook that runs the real `emesh.cmd ctl <verb>` (the test's own
 // port 8953 and the stand-in engine; the owner's server on 8931 is never touched).
-//   node tests/server_control_ui.mjs [--shots]   (--shots writes the pictures to .evani/shots/emesh-server-control/)
+//   node tests/server_control_ui.mjs [--shots [--shots-dir=<sub folder>]]   (--shots writes the pictures to .evani/shots/emesh-server-control/)
 // Checks: stopped shows the big centred Start; Start goes starting -> running with no command typed; a second
 // start is refused as already running; Stop sits beside the pill while it runs and stops at once (process gone,
 // port free) back to Start with "E.Mesh stopped."; a crash shows Start with "stopped unexpectedly"; without the
 // hook, Stop still works through the tab's mailbox and Start says how to start by hand; the install screens; the
-// pill stays short; nothing overlaps or is clipped at 1280, 700 and 2560 px. Exits 1 on a failure.
+// pill stays short; nothing overlaps or is clipped at 1280, 700, 2560, 428 and 360 px; in the narrow tab (600 px and less) the card sits
+// right under the top bar, in view, and the picture panel stays above the viewer while the server runs. Exits 1 on a failure.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -16,7 +17,7 @@ import { chromium } from 'playwright-core'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const TMP = path.join(REPO, '.evani/tmp/emesh-server-control/ui-test')
-const SHOTS = path.join(REPO, '.evani/shots/emesh-server-control')
+const SHOTS = path.join(REPO, '.evani/shots/emesh-server-control', process.argv.find((a) => a.startsWith('--shots-dir='))?.slice(12) || '')
 const PY = path.join(REPO, '.venv/Scripts/python.exe')
 const PORT = 8953
 const TAB_PORT = 8954
@@ -79,6 +80,12 @@ async function layout(page, width, name) {
       const stage = document.querySelector('.stage').getBoundingClientRect()
       if (Math.abs(box.left - stage.left) > 2 || Math.abs(box.width - stage.width) > 2) out.push('the card does not cover the work area')
       if (box.height < 200) out.push(`the card area is only ${Math.round(box.height)} px high`)
+      if (window.innerWidth <= 600) {
+        if (box.top - top.bottom > 24) out.push(`the card starts ${Math.round(box.top - top.bottom)} px below the top bar`)
+        const go = document.querySelector('#srv-go')
+        if (seen(go) && go.getBoundingClientRect().bottom > window.innerHeight) out.push('the button is below the fold')
+        if (box.bottom > document.querySelector('.create').getBoundingClientRect().top + 1) out.push('the card is not above the picture panel')
+      }
       const parts = Array.from(srv.querySelectorAll('h2, p, button, .bar, .srv-spin')).filter(seen)
       const boxes = parts.map((el) => [el, el.getBoundingClientRect()])
       for (const [el, r] of boxes) {
@@ -109,7 +116,7 @@ async function layout(page, width, name) {
   assert.deepEqual(problems, [], `${name} layout at ${width} px`)
 }
 const allWidths = async (page, name) => {
-  for (const w of [1280, 700, 2560]) await layout(page, w, name)
+  for (const w of [1280, 700, 2560, 428, 360]) await layout(page, w, name)
   await page.setViewportSize({ width: 1280, height: 800 })
 }
 const state = (page) => page.evaluate(() => document.querySelector('#srv').hidden ? 'running-ui' : document.querySelector('#srv').dataset.state)
@@ -151,7 +158,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'starting', null, { timeout: 5000 })
   assert.equal(await pill(page), 'Starting…')
   assert.equal(await page.isVisible('#srv-stop'), true, 'Stop shows while starting')
-  if (shots) for (const w of [1280, 700, 2560]) await layout(page, w, '2-starting')
+  if (shots) for (const w of [1280, 700, 2560, 428, 360]) await layout(page, w, '2-starting')
   await page.setViewportSize({ width: 1280, height: 800 })
   log('Start pressed: starting, with Stop beside the pill')
   const t0 = Date.now()
@@ -159,6 +166,10 @@ try {
   assert.equal(await pill(page), 'Running')
   assert.equal(await page.isVisible('#srv-stop'), true)
   await allWidths(page, '3-running')
+  await page.setViewportSize({ width: 428, height: 800 })
+  await sleep(300)
+  assert.equal(await page.evaluate(() => document.querySelector('.create').getBoundingClientRect().top < document.querySelector('.stage').getBoundingClientRect().top), true, 'running at 428 px: the picture panel stays above the viewer')
+  await page.setViewportSize({ width: 1280, height: 800 })
   const running = ctl('status')
   assert.equal(running.state, 'running')
   log(`running after ${((Date.now() - t0) / 1000).toFixed(1)} s, server PID ${running.pid}`)

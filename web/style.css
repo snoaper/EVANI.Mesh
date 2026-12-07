@@ -228,6 +228,11 @@ textarea { resize: vertical; min-height: 84px; }
   .pics { grid-template-columns: repeat(2, minmax(0, 150px)); }
   .history { max-height: 340px; }
 }
+/* Server card up (stopped, installing...): in a narrow tab it sits right under the top bar, not below the picture panel. */
+@media (max-width: 600px) {
+  .app:has(> .srv:not([hidden])) { grid-template-rows: auto minmax(380px, 62vh) auto auto;
+    grid-template-areas: "top" "stage" "create" "history"; }
+}
 /* Wide screens: give the viewer the room, keep the side panels readable. */
 @media (min-width: 2000px) {
   .app { grid-template-columns: 380px minmax(0, 1fr) 360px; padding: 18px; gap: 18px; }

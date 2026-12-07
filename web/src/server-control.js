@@ -96,7 +96,7 @@ export function cardFor(view, { canStart = false, downloadWords = '' } = {}) {
       return {
         title: 'E.Mesh is stopped',
         note: view.note || '',
-        text: 'Start it to make 3D models. Your saved models still open on the right.',
+        text: 'Start it to make 3D models. Your saved models still open while it is stopped.',
         button: 'Start E.Mesh',
         action: 'start',
         disabled: !canStart,

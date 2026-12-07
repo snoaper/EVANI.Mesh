@@ -1,7 +1,7 @@
 {
   "id": "emesh",
   "name": "E.Mesh",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "apiVersion": 1,
   "entry": "index.html",
   "description": "Turns pictures or words into textured 3D models with rigging and animation, and converts a model into one small seeded HTML program. Start, Stop and Install E.Mesh from the tab; saved models open with it off. Needs an NVIDIA card with 8 GB or more and 32 GB RAM.",
