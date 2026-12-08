@@ -145,7 +145,7 @@ function refuse(action, error) {
 
 // Install refused because E.Mesh's own files couldn't be got (Evani.App's reason: no address yet, offline, private or
 // gone, a download that isn't E.Mesh, a folder with other files): its words get a card of their own with Retry (0.5.7).
-const FETCH_REASONS = ['no-source', 'fetch-failed', 'offline', 'no-access', 'bad-source', 'bad-download', 'folder-not-empty']
+const FETCH_REASONS = ['no-source', 'fetch-failed', 'offline', 'no-access', 'bad-source', 'bad-download', 'folder-not-empty', 'stopped']
 function fetchRefusal(action, e) {
   const reason = e && e.data && e.data.reason
   return action === 'install' && typeof reason === 'string' && FETCH_REASONS.includes(reason)
@@ -1043,6 +1043,7 @@ async function refresh() {
   S.online = view.state === 'running'
   S.server = h.server || S.server
   renderServerCard()
+  renderStatus() // the pill says the state at once, not after the model list (slow on a busy PC)
   if (h.ok || inEvani) {
     try {
       S.models = await T.listModels(h.ok)

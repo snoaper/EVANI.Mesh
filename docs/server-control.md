@@ -100,7 +100,7 @@ in its own `%LOCALAPPDATA%\E.Mesh`, which was empty; with no way to get E.Mesh's
   files" (the card shows no "Step 0 of 7"). A private repo uses the PC's own git or gh sign-in; nothing is asked for,
   stored or printed.
 - **When the files can't be got**, Install rejects with -32015 and `error.data.reason` one of `no-source`, `bad-source`,
-  `offline`, `no-access`, `bad-download`, `folder-not-empty`, `fetch-failed`, in plain words. The tab shows its own card,
+  `offline`, `no-access`, `bad-download`, `folder-not-empty`, `fetch-failed`, `stopped` (Stop during the fetch), in plain words. The tab shows its own card,
   "E.Mesh's files couldn't be fetched", with those words and **Retry** (no red line, no dead end). It goes once E.Mesh is
   installing or installed.
 - **The model weights** (about 18 GB) are not fetched twice: when this install has none, setup (`reuse_weights`,
