@@ -23,8 +23,9 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const TMP = path.join(REPO, '.evani/tmp/emesh-server-control/ui-test')
 const SHOTS = path.join(REPO, '.evani/shots/emesh-server-control', process.argv.find((a) => a.startsWith('--shots-dir='))?.slice(12) || '')
 const PY = path.join(REPO, '.venv/Scripts/python.exe')
-const PORT = 8953
-const TAB_PORT = 8954
+// EMESH_UI_TEST_PORT: another pair of ports (it and the next one), so two copies of this test never stop each other's server.
+const PORT = Number(process.env.EMESH_UI_TEST_PORT) || 8953
+const TAB_PORT = PORT + 1
 const TAB = `http://127.0.0.1:${TAB_PORT}/`
 const shots = process.argv.includes('--shots')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -381,7 +382,7 @@ try {
   log('the next Stop ends it and goes to the install-failed card')
 
   // ---------------------------------------------------------------- Evani.App's refusals, in its words
-  for (const [mode, words, shown] of [['no-source', /files aren’t on this PC yet/, 'not-installed'], ['cant-run', /can’t run E\.Mesh: its graphics card/, 'not-installed']]) {
+  for (const [mode, words, shown] of [['cant-run', /can’t run E\.Mesh: its graphics card/, 'not-installed']]) {
     await page.goto(TAB + `?service=${mode}`, { waitUntil: 'load' })
     await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed', null, { timeout: 20000 })
     await page.click('#srv-go')
@@ -390,6 +391,34 @@ try {
     assert.equal(await page.isHidden('#srv-stop'), true)
     if (mode === 'cant-run') await wordsOnTop(page, 'card', words, `11-refused-${mode}`)
   }
+  // E.Mesh's files couldn't be fetched (tab 0.5.7): no dead end, a card of its own with the reason and Retry.
+  const fetchCard = async (words, name) => {
+    await page.waitForFunction(() => /couldn’t be fetched/.test(document.querySelector('#srv-title').textContent), null, { timeout: 10000 })
+    assert.match(await page.textContent('#srv-text'), words, 'the reason is the card\'s text')
+    assert.equal(await page.textContent('#srv-go'), 'Retry')
+    assert.equal(await page.isEnabled('#srv-go'), true)
+    assert.equal(await page.isHidden('#srv-hint'), true, 'the reason is not repeated in red')
+    assert.equal((await page.textContent('#msg')).trim(), '')
+    for (const w of [1280, 700, 360]) await layout(page, w, name)
+    await page.setViewportSize({ width: 1280, height: 800 })
+  }
+  await page.goto(TAB + '?service=no-source', { waitUntil: 'load' })
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed', null, { timeout: 20000 })
+  await page.click('#srv-go')
+  await fetchCard(/files aren’t on this PC yet/, '11-fetch-no-source')
+  await sleep(3500) // more status looks ("not-installed"): the card stays
+  await fetchCard(/files aren’t on this PC yet/, '11-fetch-no-source')
+  await page.goto(TAB + '?service=fetch-offline', { waitUntil: 'load' })
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed', null, { timeout: 20000 })
+  await page.click('#srv-go')
+  await fetchCard(/can’t reach GitHub right now/, '11-fetch-offline')
+  await page.click('#srv-go') // Retry: this time the files come
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'installing', null, { timeout: 10000 })
+  assert.match(await page.textContent('#srv-text'), /^Getting E\.Mesh’s files$/, 'step 0: no "Step 0 of 7"')
+  assert.equal(await page.textContent('#srv-stop'), 'Stop install')
+  for (const w of [1280, 700, 360]) await layout(page, w, '11-fetching')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  log('files that can\'t be fetched: the reason and Retry in a card; Retry goes on to getting the files')
   await page.goto(TAB + '?service=no-folder', { waitUntil: 'load' })
   await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'stopped' && !document.querySelector('#srv').hidden, null, { timeout: 20000 })
   assert.match(await page.textContent('#srv-note'), /can’t tell where E\.Mesh’s folder is/)

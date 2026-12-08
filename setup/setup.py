@@ -25,7 +25,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "backend"))
 
-from emesh import config, gpu, hardware  # noqa: E402
+from emesh import config, gpu, hardware, weights  # noqa: E402
 
 CANT_RUN = 3  # exit code when the PC falls short of hardware_spec.json (nothing installed)
 
@@ -219,6 +219,27 @@ def step_weights(settings: config.Settings) -> None:
     step_pose_model(settings)
 
 
+def reuse_weights(settings: config.Settings) -> bool:
+    """True when the weights step has nothing to download: this install takes up a complete set another E.Mesh on this
+    PC already downloaded (about 18 GB saved), or already uses one. A shared folder is never downloaded into or changed."""
+    local = config.read_local()
+    if local.get("models_shared"):
+        if weights.complete(settings.models_dir):
+            say(f"Using the model weights already on this PC: {settings.models_dir}")
+            return True
+        # The other install's set is no longer whole: never download into it; this install gets its own folder back.
+        config.write_local({"models_dir": "", "models_shared": False})
+        settings.models_dir = (config.REPO / "models").resolve()
+    if os.environ.get("EMESH_MODELS_DIR") or weights.complete(settings.models_dir):
+        return False  # the owner's own folder, or this install's own complete set: the usual step (it fetches nothing new)
+    donor = weights.find_donor(settings.models_dir, settings.project_roots, weights.reuse_from_env())
+    if not donor:
+        return False
+    config.write_local({"models_dir": str(donor), "models_shared": True})
+    say(f"Found E.Mesh's model weights already on this PC, so nothing is downloaded: {donor}")
+    return True
+
+
 def step_pose_model(settings: config.Settings) -> None:
     dest = settings.models_dir / "rtmpose"
     if list(dest.glob("**/end2end.onnx")):
@@ -313,7 +334,8 @@ def main() -> None:
     step_packages(settings, choice)
     if not args.skip_weights:
         mark(5)
-        step_weights(settings)
+        if not reuse_weights(settings):
+            step_weights(settings)
     if not args.skip_blender:
         mark(6)
         step_blender(settings)

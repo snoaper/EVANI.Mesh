@@ -202,7 +202,21 @@ def test_a_port_held_by_another_program_is_an_error(home):
         other.server_close()
 
 
-def test_install_runs_hidden_reports_its_step_and_stop_ends_it(home):
+def test_install_on_an_installed_folder_changes_nothing(home, monkeypatch):
+    """Install on an E.Mesh that is already set up (Evani.App has just taken up an E.Mesh folder already on this PC, or a
+    second click): no setup run, the answer is stopped with already, so the tab's next card is Start."""
+    monkeypatch.setattr(launcher, "installed", lambda s=None: True)
+    ran = []
+    monkeypatch.setattr(launcher, "_spawn", lambda *a, **k: ran.append(a))
+    port = _free_port(8955)
+    out = launcher.install(port)
+    assert out["state"] == "stopped" and out["already"] is True and out["ok"] is True
+    assert "Start" in out["message"]
+    assert ran == [] and not (launcher.state_dir() / "install.json").exists()
+
+
+def test_install_runs_hidden_reports_its_step_and_stop_ends_it(home, monkeypatch):
+    monkeypatch.setattr(launcher, "installed", lambda s=None: False)  # this PC may already be set up
     port = _free_port(8955)
     out = launcher.install(port, worker=[sys.executable, "-c", "import time; time.sleep(60)"])
     assert out["state"] == "installing"

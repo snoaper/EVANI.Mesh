@@ -102,6 +102,7 @@
   //                 E.Mesh's own install shows
   //   getting-ready-stop-fails   as getting-ready but never shows E.Mesh's own install; the first Stop is refused (busy)
   //   no-source / cant-run   Install is refused (-32015 / -32014) in Evani.App's words
+  //   fetch-offline Install's first try can't fetch E.Mesh's files (-32015, reason offline); Retry fetches them
   //   no-folder     every call is refused (-32015): E.Mesh's folder isn't set
   //   scripted      status says &state=<state> (default stopped); an answered start goes to starting, stop to stopped (or
   //                 install-failed from installing), install to installing; window.__fakeEvani.setState(s) moves the
@@ -239,6 +240,19 @@
       if (verb !== 'install') return FIXED['not-installed']
       if (mode === 'cant-run') throw refuse(-32014, 'This PC can’t run E.Mesh: its graphics card has under 8 GB. Nothing was installed or downloaded.', { problems: ['graphics card'] })
       throw refuse(-32015, 'E.Mesh’s own files aren’t on this PC yet, and this Evani.App doesn’t carry them, so Install can’t start here. Choose the folder that holds E.Mesh in Settings › Tabs › E.Mesh.', { reason: 'no-source' })
+    })
+  } else if (mode === 'fetch-offline') {
+    // Install on a PC with no E.Mesh files: the first fetch fails (offline), Retry gets them and E.Mesh's install starts.
+    let tries = 0
+    let fetching = 0
+    const GETTING = { ok: true, state: 'installing', install: { step: 0, steps: 7, pct: 1, text: 'Getting E.Mesh’s files', log_tail: '' } }
+    bridge(async (verb) => {
+      if (verb === 'install') {
+        if (++tries === 1) throw refuse(-32015, 'E.Mesh’s files couldn’t be downloaded: this PC can’t reach GitHub right now. Check the internet connection, then click Retry.', { reason: 'offline' })
+        fetching = Date.now()
+        return GETTING
+      }
+      return fetching ? GETTING : FIXED['not-installed']
     })
   } else if (mode === 'no-folder') {
     bridge(async () => { throw refuse(-32015, 'Evani.App can’t tell where E.Mesh’s folder is (Settings › Tabs › E.Mesh).') })

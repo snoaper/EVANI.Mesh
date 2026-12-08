@@ -467,6 +467,9 @@ def install(port: int | None = None, worker: list[str] | None = None) -> dict:
         return {**now, "already": True}
     if now["state"] in ("running", "starting"):
         return {**now, "ok": False, "message": "Stop E.Mesh before installing it again."}
+    if now["state"] == "stopped" and installed(s):
+        # Already installed (an E.Mesh folder Evani.App has just taken up, or a second click): nothing to do, Start is next.
+        return {**now, "already": True, "message": "E.Mesh is already installed. Click Start to use it."}
     cmd = worker or [sys.executable, str(Path(__file__).resolve()), "_install"]
     log = state_dir(s) / "install.log"
     _unlink(log)

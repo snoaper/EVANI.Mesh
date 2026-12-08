@@ -72,8 +72,13 @@ export function serverState({ health = null, service = null, starting = 0, stopp
 }
 
 // What the centred card says and offers for each state ('' title: no card, the tab is usable).
-export function cardFor(view, { canStart = false, canInstall = canStart, downloadWords = '' } = {}) {
+// fetchProblem: Evani.App could not get E.Mesh's own files for Install (no address yet, offline, private, ...): its
+// plain words, with Retry instead of a dead end (tab 0.5.7).
+export function cardFor(view, { canStart = false, canInstall = canStart, downloadWords = '', fetchProblem = '' } = {}) {
   const manual = 'Starting from this tab needs the next Evani.App update. Until then, double-click emesh.cmd in the EVANI.Mesh folder.'
+  if (fetchProblem && view.state === 'not-installed') {
+    return { title: 'E.Mesh’s files couldn’t be fetched', text: fetchProblem, button: canInstall ? 'Retry' : '', action: 'install', small: 'Nothing was changed on this PC.' }
+  }
   switch (view.state) {
     case 'running':
       return { title: '' }
@@ -83,6 +88,7 @@ export function cardFor(view, { canStart = false, canInstall = canStart, downloa
       return { title: 'Starting E.Mesh…', text: 'Loading takes up to a minute. The tab opens by itself when it is ready.', spin: true }
     case 'installing': {
       const i = view.install || {}
+      // Step 0: Evani.App is still getting E.Mesh's own files (before E.Mesh's install and its steps begin).
       const step = i.step && i.steps ? `Step ${i.step} of ${i.steps}: ` : ''
       return { title: 'Installing E.Mesh', text: `${step}${i.text || 'Getting ready'}`, bar: i.pct || 0, small: 'You can leave this tab; the install carries on.' }
     }

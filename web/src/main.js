@@ -39,7 +39,7 @@ const S = {
   clipKeys: new Map(), // library clip name -> the file version loaded into the viewer
   syncing: false,
   // The server's state (server-control.js): when Start or Stop was pressed, and what Evani.App's launcher said.
-  srv: { view: null, starting: 0, stopping: 0, installing: 0, wasOnline: false, service: null, busy: false, refusal: null },
+  srv: { view: null, starting: 0, stopping: 0, installing: 0, wasOnline: false, service: null, busy: false, refusal: null, fetchProblem: '' },
 }
 
 const MAX_PICTURES = 4 // pictures of one object per model, the chosen one included
@@ -143,6 +143,14 @@ function refuse(action, error) {
   S.srv.refusal = { action, text, state: '' }
 }
 
+// Install refused because E.Mesh's own files couldn't be got (Evani.App's reason: no address yet, offline, private or
+// gone, a download that isn't E.Mesh, a folder with other files): its words get a card of their own with Retry (0.5.7).
+const FETCH_REASONS = ['no-source', 'fetch-failed', 'offline', 'no-access', 'bad-source', 'bad-download', 'folder-not-empty']
+function fetchRefusal(action, e) {
+  const reason = e && e.data && e.data.reason
+  return action === 'install' && typeof reason === 'string' && FETCH_REASONS.includes(reason)
+}
+
 function noteRefusalState(view) {
   const r = S.srv.refusal
   if (!r || S.srv.busy) return
@@ -160,7 +168,7 @@ function renderServerCard() {
   const view = S.srv.view || serverState({})
   const svc = S.srv.service
   const canStart = T.can('start')
-  const c = cardFor(view, { canStart, canInstall: T.can('install'), downloadWords: svc?.download || '' })
+  const c = cardFor(view, { canStart, canInstall: T.can('install'), downloadWords: svc?.download || '', fetchProblem: S.srv.busy ? '' : S.srv.fetchProblem })
   const refusal = S.srv.busy || !S.srv.refusal ? '' : S.srv.refusal.text
   const box = $('#srv')
   box.hidden = !c.title
@@ -226,11 +234,15 @@ async function serverAction(action) {
       S.srv.installing = r && r.state === 'installing' && !r.install ? Date.now() : 0
     }
     S.srv.refusal = null // answered: an earlier refusal's words are stale
+    S.srv.fetchProblem = ''
   } catch (e) {
     if (action === 'start') S.srv.starting = 0
     if (action === 'stop') S.srv.stopping = 0
     if (before && (action === 'start' || (action === 'stop' && before.state !== 'installing'))) S.srv.view = before
-    refuse(action, e)
+    if (fetchRefusal(action, e)) {
+      S.srv.refusal = null
+      S.srv.fetchProblem = String(e.message || '').trim() || 'E.Mesh’s files couldn’t be downloaded.'
+    } else refuse(action, e)
   } finally {
     S.srv.busy = false
   }
@@ -1018,6 +1030,7 @@ async function refresh() {
   const view = serverState({ health: h, service, starting: S.srv.starting, stopping: S.srv.stopping, wasOnline: S.srv.wasOnline, installing: S.srv.installing, serviceError: T.serviceError })
   S.srv.view = view
   noteRefusalState(view)
+  if (view.state !== 'not-installed') S.srv.fetchProblem = '' // installing, installed or found elsewhere: the reason is old
   if (view.state === 'running') {
     S.srv.starting = 0
     S.srv.wasOnline = true

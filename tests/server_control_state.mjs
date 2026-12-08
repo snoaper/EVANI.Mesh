@@ -18,6 +18,22 @@ test('running: no card, short pill, Stop shows', () => {
   assert.equal(v.canStop, true)
   assert.equal(cardFor(v).title, '')
 })
+test('files couldn\'t be fetched: the reason, Retry, nothing in red (0.5.7)', () => {
+  const v = serverState({ service: svc('not-installed', { message: 'E.Mesh is not installed on this PC yet.' }), now: NOW })
+  const c = cardFor(v, { canInstall: true, fetchProblem: 'This PC can’t reach GitHub right now.' })
+  assert.equal(c.title, 'E.Mesh’s files couldn’t be fetched')
+  assert.equal(c.text, 'This PC can’t reach GitHub right now.')
+  assert.equal(c.button, 'Retry')
+  assert.equal(c.action, 'install')
+  assert.equal(c.hint, undefined)
+  // Once E.Mesh is installing (or installed), the old reason no longer counts.
+  assert.equal(cardFor(serverState({ service: svc('installing', { install: { step: 0, steps: 7, pct: 1, text: 'Getting E.Mesh’s files' } }), now: NOW }), { fetchProblem: 'x' }).title, 'Installing E.Mesh')
+  assert.equal(cardFor(serverState({ service: svc('stopped'), now: NOW }), { canStart: true, fetchProblem: 'x' }).button, 'Start E.Mesh')
+})
+test('getting E.Mesh\'s files (step 0): no "Step 0 of 7"', () => {
+  const c = cardFor(serverState({ service: svc('installing', { install: { step: 0, steps: 7, pct: 1, text: 'Getting E.Mesh’s files' } }), now: NOW }))
+  assert.equal(c.text, 'Getting E.Mesh’s files')
+})
 test('running and making a model: still short', () => {
   assert.equal(serverState({ health: { ok: true, server: { busy: true } }, now: NOW }).pill, 'Running · working')
 })

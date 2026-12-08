@@ -60,7 +60,8 @@ start by hand, where one is missing (Stop then works through the mailbox). `tab/
 - **The command**: exactly `cmd.exe /d /s /c ""<E.Mesh folder>\emesh.cmd" ctl <verb>"` (verbatim arguments), hidden, from
   E.Mesh's folder, at most 30 s (install: 10 min, then Evani.App holds it as "installing" and ends its job tree on Stop
   or after 45 min). The folder is the one the owner picks in Settings › Tabs › E.Mesh (here `C:\VibeArea\EVANI.Mesh`),
-  else `%LOCALAPPDATA%\E.Mesh`. Evani.App doesn't carry E.Mesh's files, so Install only works where they already exist.
+  else `%LOCALAPPDATA%\E.Mesh`. Evani.App doesn't carry E.Mesh's files: Install fetches them first where they're missing
+  (see "Install on a PC with no E.Mesh files yet" below).
 - **Start, Stop, Install** need a real click in the visible tab (a refusal rejects with code -32007); **status** needs
   none and is asked at most once a second. Never at Evani.App's own start.
 - **The answer**: the *last non-empty line* of what the command prints, as JSON (a size-capped object); the exit code is
@@ -81,6 +82,32 @@ start by hand, where one is missing (Stop then works through the mailbox). `tab/
   the install runs. While Evani.App's installer is still getting ready (before E.Mesh's own install shows steps) the tab
   holds "Installing" for up to 10 minutes.
 
+## Install on a PC with no E.Mesh files yet (tab 0.5.7)
+
+E.Mesh is one install for the whole of Evani.App. Why Install dead-ended on 8 Dec 2026: Evani.App stopped taking a project
+folder that holds E.Mesh by itself (its 0ac6c9609, TOOL-47: such a folder was only *suggested* in Settings) and only looked
+in its own `%LOCALAPPDATA%\E.Mesh`, which was empty; with no way to get E.Mesh's files there, Install could only refuse
+("E.Mesh's own files aren't in Evani.App's E.Mesh folder ... click Use this folder in Settings").
+
+- **An E.Mesh already on the PC** (Evani.App's side): on the owner's Install or Start click, Evani.App takes up the E.Mesh
+  folder it would have suggested and remembers it; no trip to Settings. `ctl install` on a folder that is already set up
+  does nothing and answers `stopped` with `already: true` ("E.Mesh is already installed. Click Start to use it.").
+- **No E.Mesh at all** (Evani.App's side, reference `tools/emesh-fetch.mjs`, tested by `node tests/fetch_bootstrap.mjs
+  [--online]`): Install gets E.Mesh's files from its GitHub address (`git clone --depth 1` when git exists, else GitHub's
+  zip of main), into a new empty folder beside E.Mesh's folder; checks it is E.Mesh (emesh.cmd, the launcher, setup, the
+  tab) without running anything from it; then renames it into place (only if E.Mesh's folder is missing or empty) and runs
+  `ctl install` as before. While it fetches, status says `installing` with `install.step` 0 and the text "Getting E.Mesh's
+  files" (the card shows no "Step 0 of 7"). A private repo uses the PC's own git or gh sign-in; nothing is asked for,
+  stored or printed.
+- **When the files can't be got**, Install rejects with -32015 and `error.data.reason` one of `no-source`, `bad-source`,
+  `offline`, `no-access`, `bad-download`, `folder-not-empty`, `fetch-failed`, in plain words. The tab shows its own card,
+  "E.Mesh's files couldn't be fetched", with those words and **Retry** (no red line, no dead end). It goes once E.Mesh is
+  installing or installed.
+- **The model weights** (about 18 GB) are not fetched twice: when this install has none, setup (`reuse_weights`,
+  `backend/emesh/weights.py`) looks for another E.Mesh with a complete set in `EMESH_PROJECT_ROOTS` (or
+  `EMESH_REUSE_MODELS_FROM`) and uses that folder as its `models_dir` (`models_shared: true` in emesh.local.json). A shared
+  folder is never downloaded into or changed; if it stops being complete, this install goes back to its own folder.
+
 ## Tests
 
 - `tests/test_service_contract.py`: the real `emesh.cmd ctl <verb>` run as Evani.App runs it (cmd.exe /d /s /c, the small
@@ -96,3 +123,8 @@ start by hand, where one is missing (Stop then works through the mailbox). `tab/
   check (a child holding 1 GB on the card is gone and the memory is back after Stop).
 - `tests/server_control_state.mjs`: the tab's states from faked answers.
 - `node tests/server_control_ui.mjs [--shots]`: the tab page end to end in a hidden, muted Chrome, at 1280, 700, 2560, 428 and 360 px (the narrow tab's card sits right under the top bar).
+- `node tests/fetch_bootstrap.mjs [--online]`: getting E.Mesh's files (tools/emesh-fetch.mjs) into throwaway folders: a
+  shallow clone, a zip like GitHub's, no address, a bad address, offline, private or gone, a folder with other files.
+- `tests/test_weights.py`: a new install takes up another E.Mesh's complete weights and never writes into them.
+- `EMESH_UI_TEST_PORT=8963 node tests/server_control_ui.mjs`: the page test on another pair of ports, so two copies running
+  at once never stop each other's server.
