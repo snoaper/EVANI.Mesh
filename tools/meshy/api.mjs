@@ -1,9 +1,11 @@
 // Tiny Meshy REST client. The key comes from MESHY_API_KEY, or (if unset) the
 // "meshy" MCP server entry in the Claude user config. It is never printed or saved.
+// MESHY_CLAUDE_CONFIG names that config file; left out, it is .claude.json in the home folder.
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const CONFIG = process.env.MESHY_CLAUDE_CONFIG ||
-  'C:/Users/ChrisPearson/AppData/Roaming/Evani.App/accounts/acct-25c900f7/claude/.claude.json';
+const CONFIG = process.env.MESHY_CLAUDE_CONFIG || path.join(os.homedir(), '.claude.json');
 
 function findMeshy(o) {
   if (!o || typeof o !== 'object') return null;

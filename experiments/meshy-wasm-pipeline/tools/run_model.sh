@@ -17,7 +17,7 @@ rm -rf wasm_asset/src/generated
 s0=$(date +%s.%N)
 "$conv" "$T/models/$model.glb" ./wasm_asset/src/generated > /dev/null
 s1=$(date +%s.%N)
-node "C:/Users/ChrisPearson/AppData/Roaming/Evani.App/tools/run-low.mjs" cargo build --manifest-path wasm_asset/Cargo.toml --target wasm32-unknown-unknown --release -j 4 2>&1 | grep -E "^error|Finished" || true
+node "${EVANI_RUN_LOW:-$APPDATA/Evani.App/tools/run-low.mjs}" cargo build --manifest-path wasm_asset/Cargo.toml --target wasm32-unknown-unknown --release -j 4 2>&1 | grep -E "^error|Finished" || true
 s2=$(date +%s.%N)
 w="$T/wasm/${ver}_${model}.wasm"
 cp wasm_asset/target/wasm32-unknown-unknown/release/wasm_asset.wasm "$w"
