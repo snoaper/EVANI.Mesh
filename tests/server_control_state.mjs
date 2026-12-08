@@ -124,6 +124,37 @@ test('not installed: Install E.Mesh with the download size', () => {
   assert.equal(c.action, 'install')
   assert.match(c.small, /30 GB/)
 })
+const GETS = 'Install first gets E.Mesh’s files from its GitHub page (about 40 MB), then installs it.'
+const ADOPT = 'E.Mesh is already on this PC, in your project folder EVANI.Mesh. Click Install again to use that folder.'
+test('not installed: the status words show under the Install button (0.5.9), the label stays Install', () => {
+  for (const words of [GETS, ADOPT]) {
+    const v = serverState({ service: svc('not-installed', { message: words }), now: NOW })
+    assert.equal(v.state, 'not-installed')
+    const c = cardFor(v, { canStart: true, canInstall: true, downloadWords: 'about 30 GB to download' })
+    assert.equal(c.status, words)
+    assert.equal(c.button, 'Install E.Mesh')
+    assert.equal(c.action, 'install')
+    assert.equal(c.disabled, undefined)
+    assert.match(c.small, /30 GB/, 'the size words stay')
+    assert.equal(c.text.includes(words), false, 'the words are the status, not the card text')
+  }
+  assert.equal(cardFor(serverState({ service: svc('not-installed'), now: NOW }), { canInstall: true }).status, '', 'no message, no status')
+  assert.equal(cardFor(serverState({ service: svc('not-installed', { message: ADOPT }), now: NOW }), { canInstall: false }).button, '', 'no Install, no button')
+})
+test('the status words belong to not-installed only', () => {
+  assert.equal(cardFor(serverState({ service: svc('installing', { message: ADOPT, install: { step: 1, steps: 7, pct: 3, text: 'Getting Python' } }), now: NOW }), { canInstall: true }).status, undefined)
+  assert.equal(cardFor(serverState({ service: svc('not-installed', { message: ADOPT }), installing: NOW - 1000, now: NOW }), { canInstall: true }).status, undefined, 'the held installing card has none')
+  assert.equal(cardFor(serverState({ service: svc('stopped', { message: 'E.Mesh is not running.' }), now: NOW }), { canStart: true }).status, undefined)
+})
+test('a fetch refusal\'s card keeps its own words and Retry whatever the status says (0.5.9)', () => {
+  const v = serverState({ service: svc('not-installed', { message: GETS }), now: NOW })
+  const c = cardFor(v, { canInstall: true, fetchProblem: 'This PC can’t reach GitHub right now.' })
+  assert.equal(c.text, 'This PC can’t reach GitHub right now.')
+  assert.equal(c.button, 'Retry')
+  assert.equal(c.status, undefined)
+  const none = cardFor(v, { canInstall: true, fetchProblem: '' })
+  assert.equal(none.status, GETS, 'cleared words give the Install card back')
+})
 test('a failed install offers Try again; a PC that can\'t run it offers nothing', () => {
   const f = cardFor(serverState({ service: svc('install-failed', { message: 'No internet.' }), now: NOW }), { canStart: true })
   assert.equal(f.button, 'Try again')

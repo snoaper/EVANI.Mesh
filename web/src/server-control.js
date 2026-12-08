@@ -73,7 +73,8 @@ export function serverState({ health = null, service = null, starting = 0, stopp
 
 // What the centred card says and offers for each state ('' title: no card, the tab is usable).
 // fetchProblem: Evani.App could not get E.Mesh's own files for Install (no address yet, offline, private, ...): its
-// plain words, with Retry instead of a dead end (tab 0.5.7).
+// plain words, with Retry instead of a dead end (tab 0.5.7). They stay while the state goes installing -> not-installed
+// (main.js keeps them until the next click or a new status message, 0.5.9).
 export function cardFor(view, { canStart = false, canInstall = canStart, downloadWords = '', fetchProblem = '' } = {}) {
   const manual = 'Starting from this tab needs the next Evani.App update. Until then, double-click emesh.cmd in the EVANI.Mesh folder.'
   if (fetchProblem && view.state === 'not-installed') {
@@ -99,6 +100,9 @@ export function cardFor(view, { canStart = false, canInstall = canStart, downloa
         small: downloadWords ? `It is ${downloadWords}. It takes 30 to 90 minutes.` : '',
         button: canInstall ? 'Install E.Mesh' : '',
         action: 'install',
+        // Evani.App's own words for this status (view.note = svc.message), plain text under the button: that E.Mesh is
+        // already in a project folder (click Install again to use it) or what Install gets first (tab 0.5.9).
+        status: view.note || '',
         hint: canInstall ? '' : 'Installing from this tab needs the next Evani.App update.',
       }
     case 'install-failed':

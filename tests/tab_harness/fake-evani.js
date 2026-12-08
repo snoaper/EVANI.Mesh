@@ -104,6 +104,11 @@
   //   no-source / cant-run   Install is refused (-32015 / -32014) in Evani.App's words
   //   fetch-offline Install's first try can't fetch E.Mesh's files (-32015, reason offline); Retry fetches them
   //   no-folder     every call is refused (-32015): E.Mesh's folder isn't set
+  //   adopt         status carries the adopt words (E.Mesh is already in the project folder); the first Install is refused
+  //                 (-32007) with them, a second click 1.5 s or more later is answered (installing)
+  //   gets-files    status says what Install gets first (via GitHub, about N MB); Install carries on to installing
+  //   fetch-late    Install shows installing at once, then fails 1.5 s later (-32015, offline); status still says installing
+  //                 for two more looks, then not-installed; Retry (the second Install) is answered
   //   scripted      status says &state=<state> (default stopped); an answered start goes to starting, stop to stopped (or
   //                 install-failed from installing), install to installing; window.__fakeEvani.setState(s) moves the
   //                 launcher on by itself
@@ -253,6 +258,47 @@
         return GETTING
       }
       return fetching ? GETTING : FIXED['not-installed']
+    })
+  } else if (mode === 'adopt') {
+    const ADOPT = 'E.Mesh is already on this PC, in your project folder EVANI.Mesh. Click Install again to use that folder.'
+    let first = 0
+    let taken = false
+    bridge(async (verb) => {
+      if (verb !== 'install') return taken ? FIXED.installing : { ...FIXED['not-installed'], message: ADOPT }
+      if (!first) { first = Date.now(); throw refuse(-32007, ADOPT) }
+      if (Date.now() - first < 1500) throw refuse(-32007, ADOPT)
+      taken = true
+      return FIXED.installing
+    })
+  } else if (mode === 'gets-files') {
+    const GETS = 'Install first gets E.Mesh’s files from its GitHub page (about 40 MB), then installs it.'
+    let taken = false
+    bridge(async (verb) => {
+      if (verb === 'install') { taken = true; return FIXED.installing }
+      return taken ? FIXED.installing : { ...FIXED['not-installed'], message: GETS }
+    })
+  } else if (mode === 'fetch-late') {
+    const GETTING = { ok: true, state: 'installing', install: { step: 0, steps: 7, pct: 1, text: 'Getting E.Mesh’s files', log_tail: '' } }
+    let tries = 0
+    let fetching = 0
+    let stale = 0
+    let said = ''
+    window.__fakeEvani.setMessage = (m) => { said = m } // a new status message (Evani.App found E.Mesh in a project folder, ...)
+    bridge(async (verb) => {
+      if (verb === 'install') {
+        if (++tries === 1) {
+          fetching = Date.now()
+          await new Promise((r) => setTimeout(r, 1500))
+          stale = 2
+          fetching = 0
+          throw refuse(-32015, 'E.Mesh’s files couldn’t be downloaded: this PC can’t reach GitHub right now. Check the internet connection, then click Retry.', { reason: 'offline' })
+        }
+        fetching = Date.now()
+        return FIXED.installing
+      }
+      if (fetching) return fetching && tries > 1 ? FIXED.installing : GETTING
+      if (stale > 0) { stale--; return GETTING }
+      return said ? { ...FIXED['not-installed'], message: said } : FIXED['not-installed']
     })
   } else if (mode === 'no-folder') {
     bridge(async () => { throw refuse(-32015, 'Evani.App can’t tell where E.Mesh’s folder is (Settings › Tabs › E.Mesh).') })

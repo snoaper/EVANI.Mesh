@@ -39,7 +39,7 @@ const S = {
   clipKeys: new Map(), // library clip name -> the file version loaded into the viewer
   syncing: false,
   // The server's state (server-control.js): when Start or Stop was pressed, and what Evani.App's launcher said.
-  srv: { view: null, starting: 0, stopping: 0, installing: 0, wasOnline: false, service: null, busy: false, refusal: null, fetchProblem: '' },
+  srv: { view: null, starting: 0, stopping: 0, installing: 0, wasOnline: false, service: null, busy: false, refusal: null, fetchProblem: '', fetchMsg: null },
 }
 
 const MAX_PICTURES = 4 // pictures of one object per model, the chosen one included
@@ -158,6 +158,21 @@ function noteRefusalState(view) {
   else if (r.state !== view.state) S.srv.refusal = null // the launcher moved on by itself: the words are stale
 }
 
+// The words of a fetch refusal stay on the card (also through installing -> not-installed) until the next Install click
+// is answered, Evani.App's status shows another message, or E.Mesh is installed or found elsewhere (0.5.9).
+function setFetchProblem(text) {
+  S.srv.fetchProblem = text
+  S.srv.fetchMsg = null // the status message at the first look after the refusal; a different one later is a new message
+}
+function keepFetchProblem(view, service) {
+  if (!S.srv.fetchProblem) return
+  if (view.state === 'not-installed') {
+    const m = (service && service.message) || ''
+    if (S.srv.fetchMsg === null) S.srv.fetchMsg = m
+    else if (m && m !== S.srv.fetchMsg) setFetchProblem('')
+  } else if (view.state !== 'installing') setFetchProblem('') // installed or found elsewhere: the reason is old
+}
+
 function renderSaid(text) {
   $('#srv-said').hidden = !text
   $('#srv-said-text').textContent = text || ''
@@ -169,7 +184,8 @@ function renderServerCard() {
   const svc = S.srv.service
   const canStart = T.can('start')
   const c = cardFor(view, { canStart, canInstall: T.can('install'), downloadWords: svc?.download || '', fetchProblem: S.srv.busy ? '' : S.srv.fetchProblem })
-  const refusal = S.srv.busy || !S.srv.refusal ? '' : S.srv.refusal.text
+  let refusal = S.srv.busy || !S.srv.refusal ? '' : S.srv.refusal.text
+  if (refusal && c.status && refusal === c.status) refusal = '' // the same words already show under the button (an install refused with the status words)
   const box = $('#srv')
   box.hidden = !c.title
   box.dataset.state = view.state
@@ -183,6 +199,7 @@ function renderServerCard() {
   $('#srv-title').textContent = c.title
   set('#srv-note', c.note)
   set('#srv-text', c.text)
+  set('#srv-status', c.status)
   set('#srv-small', c.small)
   set('#srv-hint', [refusal, c.hint].filter(Boolean).join(' '))
   $('#srv-hint').classList.toggle('bad', !!refusal)
@@ -234,15 +251,18 @@ async function serverAction(action) {
       S.srv.installing = r && r.state === 'installing' && !r.install ? Date.now() : 0
     }
     S.srv.refusal = null // answered: an earlier refusal's words are stale
-    S.srv.fetchProblem = ''
+    setFetchProblem('')
   } catch (e) {
     if (action === 'start') S.srv.starting = 0
     if (action === 'stop') S.srv.stopping = 0
     if (before && (action === 'start' || (action === 'stop' && before.state !== 'installing'))) S.srv.view = before
     if (fetchRefusal(action, e)) {
       S.srv.refusal = null
-      S.srv.fetchProblem = String(e.message || '').trim() || 'E.Mesh’s files couldn’t be downloaded.'
-    } else refuse(action, e)
+      setFetchProblem(String(e.message || '').trim() || 'E.Mesh’s files couldn’t be downloaded.')
+    } else {
+      refuse(action, e)
+      if (action === 'install') setFetchProblem('') // this click was answered (refused otherwise): the old fetch words are stale
+    }
   } finally {
     S.srv.busy = false
   }
@@ -1030,7 +1050,7 @@ async function refresh() {
   const view = serverState({ health: h, service, starting: S.srv.starting, stopping: S.srv.stopping, wasOnline: S.srv.wasOnline, installing: S.srv.installing, serviceError: T.serviceError })
   S.srv.view = view
   noteRefusalState(view)
-  if (view.state !== 'not-installed') S.srv.fetchProblem = '' // installing, installed or found elsewhere: the reason is old
+  keepFetchProblem(view, service)
   if (view.state === 'running') {
     S.srv.starting = 0
     S.srv.wasOnline = true

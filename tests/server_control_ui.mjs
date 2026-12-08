@@ -426,6 +426,68 @@ try {
   for (const w of [1280, 700, 360]) await layout(page, w, '11-fetching')
   await page.setViewportSize({ width: 1280, height: 800 })
   log('files that can\'t be fetched: the reason and Retry in a card; Retry goes on to getting the files')
+  // ---------------------------------------------------------------- Evani.App's status words on the Install card (tab 0.5.9)
+  const statusWords = async (words, name) => {
+    await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed' && !document.querySelector('#srv-status').hidden, null, { timeout: 20000 })
+    assert.match(await page.textContent('#srv-status'), words)
+    assert.equal((await page.textContent('#srv-go')).trim(), 'Install E.Mesh', 'the button still reads Install')
+    assert.equal(await page.evaluate(() => document.querySelector('#srv-go').compareDocumentPosition(document.querySelector('#srv-status')) & 4), 4, 'the words sit under the button')
+    for (const w of [1280, 700, 360]) await layout(page, w, name)
+    await page.setViewportSize({ width: 1280, height: 800 })
+  }
+  const GETS = /Install first gets E\.Mesh’s files from its GitHub page \(about 40 MB\), then installs it\./
+  const ADOPT = /E\.Mesh is already on this PC, in your project folder EVANI\.Mesh\. Click Install again to use that folder\./
+  await page.goto(TAB + '?service=not-installed', { waitUntil: 'load' })
+  await statusWords(/E\.Mesh is not installed on this PC yet\./, 'status-words-plain')
+  await page.goto(TAB + '?service=gets-files', { waitUntil: 'load' })
+  await statusWords(GETS, 'status-words-gets')
+  await page.click('#srv-go')
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'installing', null, { timeout: 10000 })
+  assert.equal(await page.isHidden('#srv-status'), true, 'no status words while installing')
+  log('not installed: the status words (what Install gets first) sit under an Install button that still reads Install')
+
+  // The adopt words, and the two clicks: the first is refused (-32007) with them, a second one 1.5 s or more later works.
+  await page.goto(TAB + '?service=adopt', { waitUntil: 'load' })
+  await statusWords(ADOPT, 'status-words-adopt')
+  await page.click('#srv-go')
+  await page.waitForFunction(() => window.__fakeEvani.service.some((c) => c.verb === 'install' && c.error === -32007), null, { timeout: 10000 })
+  await page.waitForFunction(() => !window.__emesh.state.srv.busy, null, { timeout: 10000 })
+  await sleep(3500) // several looks later: still the Install card with the words once, none repeated in red
+  await statusWords(ADOPT, 'status-words-adopt-refused')
+  assert.equal(await page.isHidden('#srv-hint'), true, 'the refused click\'s words are not repeated in red')
+  assert.equal(await state(page), 'not-installed')
+  await page.click('#srv-go') // the second click, more than 1.5 s after the first: answered
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'installing', null, { timeout: 10000 })
+  assert.equal(await page.isHidden('#srv-status'), true)
+  assert.deepEqual(await page.evaluate(() => window.__fakeEvani.service.filter((c) => c.verb === 'install').map((c) => c.error || 'ok')), [-32007, 'ok'], 'two clicks: refused, then answered')
+  log('adopt words: shown under Install; the first click is refused with them, the second click goes on to installing')
+
+  // A fetch refusal's words survive installing -> not-installed (Evani.App's status lags behind the refusal), until the
+  // next click or a new status message.
+  await page.goto(TAB + '?service=fetch-late', { waitUntil: 'load' })
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed', null, { timeout: 20000 })
+  await page.click('#srv-go')
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'installing', null, { timeout: 10000 })
+  await fetchCard(/can’t reach GitHub right now/, 'status-words-fetch-kept')
+  const seen = await page.evaluate(() => window.__fakeEvani.service.filter((c) => c.verb === 'status').map((c) => c.state))
+  assert.ok(seen.includes('installing') && seen.includes('not-installed'), `status went through installing and back (${seen.join(',')})`)
+  await sleep(4500) // many looks, all not-installed: the words stay
+  await fetchCard(/can’t reach GitHub right now/, 'status-words-fetch-kept-later')
+  await page.evaluate(() => window.__fakeEvani.setMessage('E.Mesh is already on this PC, in your project folder EVANI.Mesh. Click Install again to use that folder.'))
+  await statusWords(ADOPT, 'status-words-new-message') // a new message: the old fetch words give way to it
+  assert.doesNotMatch(await page.textContent('#srv-title'), /couldn’t be fetched/)
+  log('fetch words stay through installing -> not-installed until a new status message')
+  await page.goto(TAB + '?service=fetch-late', { waitUntil: 'load' })
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed', null, { timeout: 20000 })
+  await page.click('#srv-go')
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'installing', null, { timeout: 10000 })
+  await fetchCard(/can’t reach GitHub right now/, 'status-words-fetch-retry') // the status looks lag two looks behind the refusal: installing shows, then the kept words
+  await page.click('#srv-go') // Retry: the next click replaces the words
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'installing' && /Step 5 of 7/.test(document.querySelector('#srv-text').textContent), null, { timeout: 10000 })
+  await sleep(1500)
+  assert.match(await page.textContent('#srv-title'), /Installing E\.Mesh/)
+  log('Retry after kept fetch words goes on to installing')
+
   await page.goto(TAB + '?service=no-folder', { waitUntil: 'load' })
   await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'stopped' && !document.querySelector('#srv').hidden, null, { timeout: 20000 })
   assert.match(await page.textContent('#srv-note'), /can’t tell where E\.Mesh’s folder is/)
