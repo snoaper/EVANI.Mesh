@@ -39,7 +39,7 @@ const S = {
   clipKeys: new Map(), // library clip name -> the file version loaded into the viewer
   syncing: false,
   // The server's state (server-control.js): when Start or Stop was pressed, and what Evani.App's launcher said.
-  srv: { view: null, starting: 0, stopping: 0, installing: 0, wasOnline: false, service: null, busy: false },
+  srv: { view: null, starting: 0, stopping: 0, installing: 0, wasOnline: false, service: null, busy: false, refusal: '' },
 }
 
 const MAX_PICTURES = 4 // pictures of one object per model, the chosen one included
@@ -139,7 +139,10 @@ function renderServerCard() {
   const box = $('#srv')
   box.hidden = !c.title
   box.dataset.state = view.state
-  if (!c.title) return
+  if (!c.title) {
+    S.srv.refusal = '' // no card to hold it
+    return
+  }
   const set = (id, text) => {
     const el = $(id)
     el.hidden = !text
@@ -149,7 +152,8 @@ function renderServerCard() {
   set('#srv-note', c.note)
   set('#srv-text', c.text)
   set('#srv-small', c.small)
-  set('#srv-hint', c.hint)
+  // A refused Stop's words (Evani.App's own) live in the card: it covers the actions bar where #msg sits.
+  set('#srv-hint', [S.srv.refusal, c.hint].filter(Boolean).join(' '))
   $('#srv-spin').hidden = !c.spin
   $('#srv-bar-box').hidden = c.bar == null
   if (c.bar != null) $('#srv-bar').style.width = `${Math.max(2, Math.min(100, c.bar))}%`
@@ -177,6 +181,8 @@ async function serverAction(action) {
         renderServerCard()
       }
       await T.stopServer({ install })
+      S.srv.refusal = '' // this Stop was answered: the last refusal's words (card and actions bar) are stale
+      msg('')
       // Only now is the "installer getting ready" hold let go: if Stop was refused, Evani.App still holds the install
       // and the tab must keep showing it (with Stop install), not fall back to Install.
       S.srv.installing = 0
@@ -199,7 +205,16 @@ async function serverAction(action) {
   } catch (e) {
     if (action === 'start') S.srv.starting = 0
     if (action === 'stop') S.srv.stopping = 0
-    msg(e.message, true)
+    if (action === 'stop') {
+      // Stop's refusal goes into the card when one shows (it covers #msg); otherwise #msg is in view.
+      S.srv.refusal = e.message
+      renderServerCard()
+      if ($('#srv').hidden) msg(e.message, true)
+      else msg('')
+    } else {
+      S.srv.refusal = ''
+      msg(e.message, true)
+    }
   } finally {
     S.srv.busy = false
   }

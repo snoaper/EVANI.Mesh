@@ -7,7 +7,8 @@
 // port free) back to Start with "E.Mesh stopped."; a crash shows Start with "stopped unexpectedly"; without the
 // hook, Stop still works through the tab's mailbox and Start says how to start by hand; the install screens; the
 // pill stays short; nothing overlaps or is clipped at 1280, 700, 2560, 428 and 360 px; in the narrow tab (600 px and less) the card sits
-// right under the top bar, in view, and the picture panel stays above the viewer while the server runs. Exits 1 on a failure.
+// right under the top bar, in view, and the picture panel stays above the viewer while the server runs; a refused Stop shows
+// its words inside the card (on top, in view at 360, 700 and 1280 px) and they clear once the next Stop is answered. Exits 1 on a failure.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -299,8 +300,28 @@ try {
   assert.equal(await pill(page), 'Installing 0%')
   assert.equal(await page.isHidden('#srv-go'), true, 'no Install button while Evani.App holds the install')
   log('refused Stop during the installer getting ready: the install stays on screen with Stop install')
+  // The refusal's words must be readable: inside the card (which covers the actions bar's #msg), at every width.
+  const refusal = /E\.Mesh is busy with another request/
+  assert.match(await page.textContent('#srv-hint'), refusal, 'the refusal words are in the card')
+  assert.equal((await page.textContent('#msg')).trim(), '', 'nothing hidden under the card in the actions bar')
+  for (const w of [360, 700, 1280]) {
+    await layout(page, w, '9b-refused-stop')
+    const top = await page.evaluate(() => {
+      const hint = document.querySelector('#srv-hint')
+      hint.scrollIntoView({ block: 'center' })
+      const r = hint.getBoundingClientRect()
+      const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+      return { id: hit && (hit.id || hit.tagName), inside: !!hit && (hit === hint || hint.contains(hit)), text: hint.textContent, visible: r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight }
+    })
+    assert.ok(top.inside && top.visible, `at ${w} px the refusal words are on top and in view (found ${top.id})`)
+    assert.match(top.text, refusal)
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
   await page.click('#srv-stop') // this one is answered
   await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'install-failed', null, { timeout: 15000 })
+  assert.doesNotMatch(await page.textContent('#srv-hint'), refusal, 'the refusal words clear once the next Stop is answered')
+  assert.equal(await page.isHidden('#srv-hint'), true)
+  assert.equal((await page.textContent('#msg')).trim(), '', 'no stale refusal words in the actions bar')
   assert.equal(await page.textContent('#srv-go'), 'Try again')
   assert.equal(await page.isHidden('#srv-stop'), true)
   log('the next Stop ends it and goes to the install-failed card')
