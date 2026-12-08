@@ -285,6 +285,26 @@ try {
   await allWidths(page, '9-getting-ready')
   log('installer getting ready: installing is held until E.Mesh\'s own install shows its steps')
 
+  // ---------------------------------------------------------------- a refused Stop while the installer is getting ready
+  await page.goto(TAB + '?service=getting-ready-stop-fails', { waitUntil: 'load' })
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed', null, { timeout: 20000 })
+  await page.click('#srv-go')
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'installing', null, { timeout: 10000 })
+  await page.click('#srv-stop') // Evani.App refuses this one (busy): it still holds the install
+  await page.waitForFunction(() => window.__fakeEvani.service.some((c) => c.verb === 'stop' && c.error === -32016), null, { timeout: 10000 })
+  await sleep(3500) // a few more status looks, all "not-installed": the tab must still hold the install
+  assert.equal(await state(page), 'installing', 'a refused Stop leaves the install showing')
+  assert.equal(await page.isVisible('#srv-stop'), true)
+  assert.equal(await page.textContent('#srv-stop'), 'Stop install')
+  assert.equal(await pill(page), 'Installing 0%')
+  assert.equal(await page.isHidden('#srv-go'), true, 'no Install button while Evani.App holds the install')
+  log('refused Stop during the installer getting ready: the install stays on screen with Stop install')
+  await page.click('#srv-stop') // this one is answered
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'install-failed', null, { timeout: 15000 })
+  assert.equal(await page.textContent('#srv-go'), 'Try again')
+  assert.equal(await page.isHidden('#srv-stop'), true)
+  log('the next Stop ends it and goes to the install-failed card')
+
   // ---------------------------------------------------------------- Evani.App's refusals, in its words
   for (const [mode, words, shown] of [['no-source', /files aren’t on this PC yet/, 'not-installed'], ['cant-run', /can’t run E\.Mesh: its graphics card/, 'not-installed']]) {
     await page.goto(TAB + `?service=${mode}`, { waitUntil: 'load' })

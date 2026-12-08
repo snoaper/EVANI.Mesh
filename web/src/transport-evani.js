@@ -171,11 +171,13 @@ export class EvaniTransport {
 
   // Stop at once: Evani.App's launcher ends the whole process tree from outside; without it, the server is
   // asked through the tab's mailbox and ends its own tree (the worker on the graphics card included).
-  async stopServer() {
+  // An install has no server to ask, so if Evani.App refuses Stop there the refusal stands (the install still runs).
+  async stopServer({ install = false } = {}) {
     if (this.can('stop')) {
       try {
         return await this.serviceAct('stop')
       } catch (e) {
+        if (install) throw e
         /* fall back to the mailbox */
       }
     }

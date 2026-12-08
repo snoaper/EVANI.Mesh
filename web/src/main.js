@@ -169,13 +169,17 @@ async function serverAction(action) {
     if (action === 'stop') {
       S.srv.stopping = Date.now()
       S.srv.starting = 0
-      S.srv.installing = 0
-      if (S.srv.view?.state !== 'installing') { // stopping an install keeps its card until the launcher says it ended
+      const install = S.srv.view?.state === 'installing'
+      if (!install) { // stopping an install keeps its card until the launcher says it ended
+        S.srv.installing = 0
         S.srv.view = serverState({ health: { ok: true, server: S.server || {} }, stopping: S.srv.stopping })
         renderStatus()
         renderServerCard()
       }
-      await T.stopServer()
+      await T.stopServer({ install })
+      // Only now is the "installer getting ready" hold let go: if Stop was refused, Evani.App still holds the install
+      // and the tab must keep showing it (with Stop install), not fall back to Install.
+      S.srv.installing = 0
     } else if (action === 'start') {
       S.srv.starting = Date.now()
       S.srv.stopping = 0

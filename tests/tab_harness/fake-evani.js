@@ -92,6 +92,7 @@
   //   installing / not-installed / install-failed   fixed answers, for the install screens (stop ends an install)
   //   getting-ready Install answers "still getting its installer ready" while status still says not-installed, then
   //                 E.Mesh's own install shows
+  //   getting-ready-stop-fails   as getting-ready but never shows E.Mesh's own install; the first Stop is refused (busy)
   //   no-source / cant-run   Install is refused (-32015 / -32014) in Evani.App's words
   //   no-folder     every call is refused (-32015): E.Mesh's folder isn't set
   //   (left out)    no bridge: an Evani.App that can't start E.Mesh from the tab yet
@@ -183,6 +184,20 @@
       if (!asked) return FIXED['not-installed']
       after++
       return after > 4 ? FIXED.installing : FIXED['not-installed'] // E.Mesh's own install shows a few looks later
+    })
+  } else if (mode === 'getting-ready-stop-fails') {
+    // The installer stays "getting ready" (status keeps saying not-installed, so only the tab's hold shows the install).
+    // The first Stop is refused as busy; the second one ends the install.
+    let asked = 0
+    let stops = 0
+    bridge(async (verb) => {
+      if (verb === 'install') { asked = Date.now(); return { ok: true, state: 'installing', message: READY } }
+      if (verb === 'stop') {
+        if (++stops === 1) throw refuse(-32016, 'E.Mesh is busy with another request. Try again in a moment.', { reason: 'busy' })
+        asked = 0
+        return { ...FIXED['install-failed'], message: 'The install was stopped.' }
+      }
+      return FIXED['not-installed']
     })
   } else if (mode === 'no-source' || mode === 'cant-run') {
     bridge(async (verb) => {
