@@ -1,7 +1,7 @@
 // Checks the tab's hardware gate (web/src/hardware.js) with faked readings: node tests/hardware_gate.mjs
 // Prints one line per case and exits 1 on the first failure. tests/test_hardware.py runs it.
 import assert from 'node:assert/strict'
-import { parseResourceCheck, judge, checkTab, needsList, NEEDS, SPEC } from '../web/src/hardware.js'
+import { parseResourceCheck, judge, checkTab, needsList, NEEDS, SPEC, OTHER_MAKER_NOTE } from '../web/src/hardware.js'
 
 const RAM = (total) => `RAM: 12.0 GB used of ${total} GB (40%). Free: 20.0 GB. Headroom to the budget: 10.0 GB.`
 const GPU = (name, total) => `GPU: 1% busy (${name}); video memory 0.5 GB of ${total} GB used. Headroom to the budget: 79 points.`
@@ -22,22 +22,81 @@ const test = (name, fn) => cases.push([name, fn])
 test('reads the real resource_check answer', () => {
   const r = parseResourceCheck(REAL)
   assert.equal(r.ramGb, 63.8)
-  assert.deepEqual(r.gpus, [{ name: 'NVIDIA GeForce RTX 4060 Ti', vramGb: 8 }])
+  assert.deepEqual(r.gpus, [{ name: 'NVIDIA GeForce RTX 4060 Ti', vramGb: 8, known: true }])
 })
 test('pass: RTX 4060 Ti 8 GB, 64 GB RAM', () => {
   const v = judge(parseResourceCheck(REAL))
   assert.equal(v.ok, true)
   assert.deepEqual(v.problems, [])
 })
-test('fail: no NVIDIA card (AMD)', () => {
-  const v = judge(parseResourceCheck([RAM('31.9'), GPU('AMD Radeon RX 7600', '8.0')].join('\n')))
-  assert.equal(v.ok, false)
-  assert.match(v.problems[0], /NVIDIA graphics card with at least 8 GB.*AMD Radeon RX 7600/)
+test('pass: another maker\'s card with 8 GB (AMD), no driver need, with the NVIDIA note', async () => {
+  const text = [RAM('31.9'), GPU('AMD Radeon RX 7600', '8.0')].join('\n')
+  const v = judge(parseResourceCheck(text))
+  assert.equal(v.ok, true)
+  assert.deepEqual(v.problems, [])
+  assert.equal(v.nvidia, false)
+  assert.equal(v.checks.gpu.detail, 'the AMD Radeon RX 7600 has 8 GB')
+  const t = await checkTab(null, tool(text))
+  assert.equal(t.state, 'ok')
+  assert.equal(t.note, OTHER_MAKER_NOTE)
+  assert.match(t.note, /needs an NVIDIA graphics card/)
+  assert.ok(!t.rows.some((r) => r.key === 'driver'), 'the NVIDIA driver row is left out on an AMD card')
 })
-test('fail: no graphics card line at all', () => {
-  const v = judge(parseResourceCheck(RAM('31.9')))
+test('NVIDIA card: the driver row stays and there is no note', async () => {
+  const t = await checkTab(null, tool(REAL))
+  assert.equal(t.state, 'ok')
+  assert.equal(t.nvidia, true)
+  assert.equal(t.note, '')
+  assert.ok(t.rows.some((r) => r.key === 'driver'))
+})
+test('fail: another maker\'s card under 8 GB says the card, not "NVIDIA"', () => {
+  const v = judge(parseResourceCheck([RAM('31.9'), GPU('AMD Radeon RX 6600', '6.0')].join('\n')))
   assert.equal(v.ok, false)
-  assert.match(v.problems[0], /none was found/)
+  assert.equal(v.problems[0], 'A graphics card with at least 8 GB of memory: the AMD Radeon RX 6600 has 6 GB')
+})
+test('a big NVIDIA card is picked over a bigger other card; a small NVIDIA one is not', () => {
+  const both = (nv, amd) => judge(parseResourceCheck([RAM('63.8'), GPU('NVIDIA GeForce RTX 4070', nv), GPU('AMD Radeon RX 7900 XTX', amd)].join('\n')))
+  assert.equal(both('12.0', '24.0').card, 'NVIDIA GeForce RTX 4070')
+  assert.equal(both('6.0', '24.0').card, 'AMD Radeon RX 7900 XTX')
+})
+// The bug the owner saw (December 2026): on a busy PC nvidia-smi doesn't answer Evani's resource check in time, so
+// its GPU line comes from Windows' counters (no name, no memory) or says "unknown"; the tab took that for "no card".
+test('the busy-PC reading (Windows counters, no card name) is not a shortfall', async () => {
+  const text = [RAM('63.8'), 'GPU: 12% busy. Headroom to the budget: 68 points.'].join('\n')
+  const v = judge(parseResourceCheck(text))
+  assert.equal(v.ok, true)
+  assert.deepEqual(v.problems, [])
+  assert.equal(v.checks.gpu.ok, null)
+  assert.doesNotMatch(v.checks.gpu.detail, /none was found/)
+  const t = await checkTab(null, tool(text))
+  assert.equal(t.state, 'ok')
+  assert.equal(t.rows.find((r) => r.key === 'gpu').mark, 'unchecked')
+  assert.equal(t.rows.find((r) => r.key === 'gpu').detail, 'couldn’t read the card just now')
+})
+test('"GPU: unknown (the NVIDIA tool did not answer)" is not a shortfall either', async () => {
+  const text = [RAM('63.8'), 'GPU: unknown (the NVIDIA tool did not answer just now, and the Windows GPU counters did not answer). Keep GPU work small, or ask the owner first.'].join('\n')
+  const t = await checkTab(null, tool(text))
+  assert.equal(t.state, 'ok')
+  assert.equal(t.nvidia, null)
+  assert.equal(t.note, '')
+})
+test('unreadable card in the tab, live server saw the RTX 4060 Ti: ok, the server fills the row', async () => {
+  const checks = { gpu: { ok: true, detail: 'the NVIDIA GeForce RTX 4060 Ti has 8 GB' }, driver: { ok: true, detail: 'this one is 621.24' },
+    ram: { ok: true, detail: 'this PC has 64 GB' }, windows: { ok: true, detail: 'this PC runs Windows 11' }, disk: { ok: true, detail: 'C: has 127 GB free' } }
+  const status = { server: { alive_at: 1000, hardware: { ok: true, problems: [], card: 'NVIDIA GeForce RTX 4060 Ti', checks } } }
+  const t = await checkTab(status, tool([RAM('63.8'), 'GPU: 12% busy. Headroom to the budget: 68 points.'].join('\n')), 1010)
+  assert.equal(t.state, 'ok')
+  assert.equal(t.rows.find((r) => r.key === 'gpu').detail, 'the NVIDIA GeForce RTX 4060 Ti has 8 GB')
+  assert.equal(t.nvidia, true)
+})
+test('a live server on another maker\'s card (vendor field) gives the note and no driver row', async () => {
+  const checks = { gpu: { ok: true, detail: 'the AMD Radeon RX 7800 XT has 16 GB' }, driver: { ok: null, detail: 'only for NVIDIA cards', applies: false },
+    ram: { ok: true, detail: 'this PC has 64 GB' }, windows: { ok: true, detail: 'this PC runs Windows 11' }, disk: { ok: true, detail: 'C: has 127 GB free' } }
+  const status = { server: { alive_at: 1000, hardware: { ok: true, problems: [], card: 'AMD Radeon RX 7800 XT', vendor: 'AMD', makes_models: false, checks } } }
+  const t = await checkTab(status, denied, 1010)
+  assert.equal(t.state, 'ok')
+  assert.equal(t.note, OTHER_MAKER_NOTE)
+  assert.deepEqual(t.rows.map((r) => r.key), ['gpu', 'ram', 'windows', 'disk'])
 })
 test('fail: Intel graphics, name with its own brackets', () => {
   const r = parseResourceCheck([RAM('15.7'), GPU('Intel(R) UHD Graphics', '2.0')].join('\n'))
@@ -48,7 +107,7 @@ test('fail: Intel graphics, name with its own brackets', () => {
 test('fail: low VRAM (6 GB NVIDIA)', () => {
   const v = judge(parseResourceCheck([RAM('31.9'), GPU('NVIDIA GeForce RTX 3050', '6.0')].join('\n')))
   assert.equal(v.ok, false)
-  assert.equal(v.problems[0], 'An NVIDIA graphics card with at least 8 GB of memory: the NVIDIA GeForce RTX 3050 has 6 GB')
+  assert.equal(v.problems[0], 'A graphics card with at least 8 GB of memory: the NVIDIA GeForce RTX 3050 has 6 GB')
 })
 test('fail: low RAM (16 GB)', () => {
   const v = judge(parseResourceCheck([RAM('15.9'), GPU('NVIDIA GeForce RTX 4060', '8.0')].join('\n')))

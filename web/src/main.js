@@ -1199,6 +1199,9 @@ async function hardwareGate() {
   if (v.state === 'ok') {
     $('#gate').hidden = true
     $('#app').hidden = false
+    // Another maker's card with enough memory: the tab opens, with one plain line on what needs NVIDIA for now.
+    $('#hw-note').textContent = v.note || ''
+    $('#hw-note').hidden = !v.note
     return true
   }
   const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: text } : {})

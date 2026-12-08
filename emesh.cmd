@@ -63,13 +63,8 @@ exit /b %ERRORLEVEL%
 
 :setup
 rem Hardware first (hardware_spec.json): on a PC that can't run E.Mesh, nothing is installed or downloaded.
-where nvidia-smi >nul 2>nul
-if errorlevel 1 (
-  echo This PC can't run E.Mesh. It needs:
-  echo   - an NVIDIA graphics card with at least 8 GB of memory ^(none was found^)
-  echo Nothing was installed or downloaded.
-  exit /b 3
-)
+rem setup\hwcheck.py finds the graphics card itself (nvidia-smi on PATH or in NVIDIA's folders, then Windows'
+rem registry, then WMI): nvidia-smi missing from PATH is no reason to stop here.
 set "CHECKPY="
 if exist "%PY%" set "CHECKPY="%PY%""
 if not defined CHECKPY (
@@ -82,7 +77,7 @@ if not defined CHECKPY (
 )
 if not defined CHECKPY (
   echo E.Mesh setup needs Python 3.11 ^(python.org^). Install it, then run "emesh setup" again.
-  echo It first checks this PC: an NVIDIA graphics card with 8 GB or more, 32 GB of memory, Windows 11 and about 35 GB free.
+  echo It first checks this PC: a graphics card with 8 GB or more, 32 GB of memory, Windows 11 and about 35 GB free.
   exit /b 1
 )
 %CHECKPY% "%ROOT%setup\hwcheck.py" %ARGS%

@@ -30,6 +30,9 @@
     'no-nvidia': [RAM('31.9'), 'CPU: 20% busy over about 1 second, 8 cores.', GPU('AMD Radeon RX 7600', '0.8', '8.0')],
     'low-ram': [RAM('15.9'), 'CPU: 20% busy over about 1 second, 8 cores.', GPU('NVIDIA GeForce RTX 4060', '0.5', '8.0')],
     laptop: [RAM('15.7'), 'CPU: 20% busy over about 1 second, 8 cores.', GPU('Intel(R) UHD Graphics', '0.3', '2.0')],
+    // A busy PC: nvidia-smi didn't answer Evani in time, so the GPU line has no card name or memory (tab 0.5.6).
+    busy: [RAM('63.8'), 'CPU: 67% busy over about 1 second, 16 cores.', 'GPU: 12% busy. Headroom to the budget: 68 points.'],
+    'amd-16': [RAM('63.8'), 'CPU: 20% busy over about 1 second, 16 cores.', GPU('AMD Radeon RX 7800 XT', '1.1', '16.0')],
   }
   const hw = new URLSearchParams(location.search).get('hw') || 'ok'
   const nofiles = new URLSearchParams(location.search).get('nofiles') === '1'

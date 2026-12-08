@@ -17,8 +17,8 @@ and a full install takes 25.7 GB.
 
 | | Needed | Why |
 |---|---|---|
-| Graphics card | NVIDIA, **8 GB** or more | The 3D model runs on CUDA. Tested on an RTX 4060 Ti 8 GB. |
-| Driver | NVIDIA driver with CUDA 12.8 support (version 570 or newer) | PyTorch 2.8 is built for CUDA 12.8. |
+| Graphics card | any maker, **8 GB** or more; **NVIDIA** to make new models | The 3D model (TRELLIS.2) runs on CUDA only, so making new models needs an NVIDIA card. On another maker's 8 GB+ card the tab opens with a short note, and saved models can be opened, viewed and downloaded. Tested on an RTX 4060 Ti 8 GB. |
+| Driver | NVIDIA driver with CUDA 12.8 support (version 570 or newer), on NVIDIA cards only | PyTorch 2.8 is built for CUDA 12.8. |
 | Memory | **32 GB** RAM or more | Low-memory mode keeps the 4-billion-parameter model in system memory (24.6 GB measured) and moves one stage at a time onto the card. |
 | Disk | about **35 GB** free for a new install | Weights 16.3 GB (18 GB asked), Python environment 8.4 GB plus TRELLIS code and Blender 1 GB (12 GB asked), 5 GB room for the models you make. Parts already installed don't count again. |
 | System | **Windows 11** 64-bit, `git`, and `uv` (or the Python 3.11 launcher) | The only system it was tested on. `uv` fetches Python 3.11 by itself. |
@@ -35,16 +35,18 @@ What each card size gets (the `tiers` in the spec; `backend/emesh/gpu.py` reads 
 
 **Where the check runs.**
 
-- `emesh setup` checks first, before it makes the Python environment. With no NVIDIA driver at all it stops at once.
-  Otherwise it runs `setup/hwcheck.py` with any Python the PC already has. On a PC that falls short it prints
+- `emesh setup` checks first, before it makes the Python environment. It runs `setup/hwcheck.py` with any Python the PC already has. On a PC that falls short it prints
   *"This PC can't run E.Mesh. It needs: …"* with each missing thing, installs and downloads nothing, and exits with code 3.
-  `python setup/hwcheck.py --json` shows the reading and the verdict.
+  `python setup/hwcheck.py --json` shows the reading and the verdict. The card is found from several sources
+  (`backend/emesh/gpu.py`): nvidia-smi on PATH or in NVIDIA's folders (System32, NVSMI), then Windows' display-adapter
+  registry keys (`HardwareInformation.qwMemorySize`, the true memory of any maker's card), then WMI as a last resort
+  (its `AdapterRAM` stops at 4 GB, so a card at that cap counts as "not known", never "too small").
 - `emesh` (the server) checks again at start and doesn't start on a PC that falls short.
 - The **E.Mesh tab** checks before it shows anything. It reads this PC's graphics card, card memory and RAM through
   Evani's `resource_check` tool (the tab asks for it once), and also uses the server's own check while the server runs.
   When either finds a shortfall, the tab shows only a *"This PC can't run E.Mesh"* panel with what is missing.
-  Evani.App has no way yet to hide a custom tab by hardware, so the tab still appears in the tab bar.
-  Truly not offering it on such PCs needs an Evani.App change (a hardware requirement in the tab manifest).
+  A reading that couldn't name the card is not a shortfall: on a busy PC nvidia-smi can miss Evani's time limit and the
+  reading then comes from Windows' busy counters, with no card name or memory (tab 0.5.6 fix for "none was found").
 
 ## Setup (once)
 

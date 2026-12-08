@@ -169,6 +169,7 @@
     "spec_file": "backend/emesh/hardware_spec.json",
     "needs": {
       "gpu": "NVIDIA with at least 8 GB of memory (min_vram_mb 7500)",
+    "gpu_any_vendor": "Since tab 0.5.6 the tab opens on any maker's graphics card with 8 GB or more (hardware_spec.json gpu.any_vendor); making new 3D models still needs NVIDIA (TRELLIS.2 is CUDA-only), so on another maker's card only saved models can be opened, viewed and downloaded. The driver need is for NVIDIA cards only.",
       "driver": "NVIDIA driver 570 or newer (CUDA 12.8)",
       "ram": "32 GB or more (min_total_mb 30000)",
       "os": "Windows 11 64-bit (build 22000+)",

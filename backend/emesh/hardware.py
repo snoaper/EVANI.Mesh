@@ -3,7 +3,7 @@ and, through the same numbers in hardware_spec.json, by the tab page.
 
 Standard library only: setup runs it with whatever Python the PC has, before the .venv exists.
 
-  read(models_dir, repo)  what this PC reports (Windows build, NVIDIA cards, RAM, free disk)
+  read(models_dir, repo)  what this PC reports (Windows build, graphics cards of any maker, RAM, free disk)
   check(reading)          the verdict: ok, and every shortfall in plain words
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ class Reading:
     """What the PC reports. Tests build these by hand to fake any PC."""
     system: str                          # "Windows", "Linux", ...
     windows_build: int | None            # 22000 and up is Windows 11
-    cards: list[gpu.GpuInfo]             # NVIDIA cards only (nvidia-smi); empty when none or no driver
+    cards: list[gpu.GpuInfo]             # every card, any maker (nvidia-smi, then the registry, then WMI); empty: none seen
     ram_total_mb: int | None
     disk_free_gb: dict[str, float]       # drive (or mount) -> free GB
     needs_gb: dict[str, float] = field(default_factory=dict)  # drive -> GB this install still needs there
@@ -45,6 +45,11 @@ class Verdict:
     # One entry per need (keys in SPEC["label_order"]): {"ok": True/False/None (not checked), "detail": plain words
     # about this PC}. The tab's requirements table shows these beside each need's label.
     checks: dict[str, dict] = field(default_factory=dict)
+    # Added December 2026 (tab 0.5.6): the need is any graphics card with enough memory; making new 3D models still
+    # needs an NVIDIA one (TRELLIS.2 is CUDA-only). makes_models is False on a PC that passes with another maker's card.
+    vendor: str | None = None
+    makes_models: bool = False
+    note: str = ""
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -161,27 +166,36 @@ def check(r: Reading) -> Verdict:
         problems.append(f"{win['words']} (this PC runs {now})")
     note("windows", is_win11, f"this PC runs {now}")
 
-    best = max(r.cards, key=lambda c: c.vram_total_mb) if r.cards else None
+    best = gpu.best_card(r.cards, g["min_vram_mb"])
     tier = None
+    need = g.get("words") or f"a graphics card with at least {g['min_vram_words']} of memory"
     if not best:
-        problems.append(f"an NVIDIA graphics card with at least {g['min_vram_words']} of memory (none was found)")
+        problems.append(f"{need} (none was found)")
         note("gpu", False, "none was found")
         note("driver", None, "no NVIDIA card to check")
+        checks["driver"]["applies"] = False
     else:
         gb = best.vram_total_mb / 1024
-        if best.vram_total_mb < g["min_vram_mb"]:
-            problems.append(f"an NVIDIA graphics card with at least {g['min_vram_words']} of memory "
-                            f"(the {best.name} has {gb:.0f} GB)")
+        if best.vram_capped:
+            # Only WMI saw it, and WMI stops counting at 4 GB: the card may well have enough. Not a shortfall here;
+            # setup's model choice (nvidia-smi) has the last word before anything big is downloaded.
+            note("gpu", None, f"the {best.name} has 4 GB or more (Windows couldn't say exactly)")
+        elif best.vram_total_mb < g["min_vram_mb"]:
+            problems.append(f"{need} (the {best.name} has {gb:.0f} GB)")
             note("gpu", False, f"the {best.name} has {gb:.0f} GB")
         else:
-            tier = tier_for(best.vram_total_mb)
             note("gpu", True, f"the {best.name} has {gb:.0f} GB")
-        if best.driver and _version(best.driver) < _version(g["min_driver"]):
+        if not best.is_nvidia:
+            note("driver", None, "only for NVIDIA cards")
+            checks["driver"]["applies"] = False
+        elif best.driver and _version(best.driver) < _version(g["min_driver"]):
             problems.append(f"{g['min_driver_words']} (this one is {best.driver})")
             note("driver", False, f"this one is {best.driver}")
         else:
             note("driver", True if best.driver else None,
                  f"this one is {best.driver}" if best.driver else "couldn't read the driver version")
+        if best.is_nvidia and not best.vram_capped and best.vram_total_mb >= g["min_vram_mb"]:
+            tier = tier_for(best.vram_total_mb)
 
     if r.ram_total_mb is None or r.ram_total_mb < ram["min_total_mb"]:
         has = f"this PC has {r.ram_total_mb / 1024:.0f} GB" if r.ram_total_mb else "couldn't read how much this PC has"
@@ -204,12 +218,17 @@ def check(r: Reading) -> Verdict:
 
     ok = not problems
     card = best.name if best else None
+    makes = bool(ok and tier)
+    maker_note = "" if makes or not best or best.is_nvidia else g.get("make_note", "")
     if ok:
+        how = (f"{tier['note']}." if tier else maker_note
+               or "Setup reads the graphics card's exact memory before it downloads anything.")
         summary = (f"This PC can run E.Mesh: {card} ({best.vram_total_mb / 1024:.0f} GB), "
-                   f"{r.ram_total_mb / 1024:.0f} GB RAM. {tier['note']}.")
+                   f"{r.ram_total_mb / 1024:.0f} GB RAM. {how}")
     else:
         summary = "This PC can't run E.Mesh: it needs " + "; ".join(problems) + "."
-    return Verdict(ok=ok, problems=problems, tier=tier if ok else None, card=card, summary=summary, checks=checks)
+    return Verdict(ok=ok, problems=problems, tier=tier if ok else None, card=card, summary=summary, checks=checks,
+                   vendor=best.vendor if best else None, makes_models=makes, note=maker_note)
 
 
 def check_this_pc(models_dir: Path | None = None) -> Verdict:

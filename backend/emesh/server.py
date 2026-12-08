@@ -136,7 +136,8 @@ class App:
         if self._hardware is None:
             v = hardware.check_this_pc(self.settings.models_dir)
             self._hardware = {"ok": v.ok, "problems": v.problems, "card": v.card, "checks": v.checks,
-                              "tier": v.tier["words"] if v.tier else None, "summary": v.summary}
+                              "tier": v.tier["words"] if v.tier else None, "summary": v.summary,
+                              "vendor": v.vendor, "makes_models": v.makes_models, "note": v.note}
         return self._hardware
 
     def info(self) -> dict:

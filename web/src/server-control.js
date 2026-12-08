@@ -98,7 +98,7 @@ export function cardFor(view, { canStart = false, canInstall = canStart, downloa
     case 'install-failed':
       return { title: 'The install did not finish', text: view.note || 'Something went wrong while installing.', button: canInstall ? 'Try again' : '', action: 'install', small: 'It carries on where it stopped; nothing already downloaded is fetched again.' }
     case 'cant-run':
-      return { title: 'This PC can’t run E.Mesh', text: view.note || 'It needs an NVIDIA graphics card with 8 GB or more and 32 GB of memory.' }
+      return { title: 'This PC can’t run E.Mesh', text: view.note || 'It needs a graphics card with 8 GB or more and 32 GB of memory.' }
     case 'error':
       return { title: 'E.Mesh has a problem', text: view.note || 'E.Mesh did not answer.', button: canStart ? 'Start E.Mesh' : '', action: 'start', hint: canStart ? '' : manual }
     default:
