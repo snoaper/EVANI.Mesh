@@ -29,6 +29,17 @@ test('pass: RTX 4060 Ti 8 GB, 64 GB RAM', () => {
   assert.equal(v.ok, true)
   assert.deepEqual(v.problems, [])
 })
+test('reads "video memory X GB in all" (total only, in use not read): the card is known', () => {
+  const a = parseResourceCheck([RAM('63.8'), 'GPU: unknown (NVIDIA GeForce RTX 4060 Ti); video memory 8.0 GB in all. Not read just now: how busy the card is.'].join('\n'))
+  assert.deepEqual(a.gpus, [{ name: 'NVIDIA GeForce RTX 4060 Ti', vramGb: 8, known: true }])
+  assert.equal(judge(a).ok, true)
+  const b = parseResourceCheck([RAM('63.8'), 'GPU: 12% busy (NVIDIA GeForce RTX 4060 Ti); video memory 8.0 GB in all (how much is in use wasn\'t read just now)'].join('\n'))
+  assert.deepEqual(b.gpus, [{ name: 'NVIDIA GeForce RTX 4060 Ti', vramGb: 8, known: true }])
+  // No name, only the total: the parenthesis after "in all" is not a name; the card is not known, never "no card".
+  const c = parseResourceCheck([RAM('63.8'), 'GPU: 12% busy; video memory 8.0 GB in all (how much is in use wasn\'t read just now)'].join('\n'))
+  assert.deepEqual(c.gpus, [{ name: '', vramGb: 8, known: false }])
+  assert.equal(judge(c).checks.gpu.ok, null) // no card name: not known (never a shortfall, never "no card")
+})
 test('pass: another maker\'s card with 8 GB (AMD), no driver need, with the NVIDIA note', async () => {
   const text = [RAM('31.9'), GPU('AMD Radeon RX 7600', '8.0')].join('\n')
   const v = judge(parseResourceCheck(text))

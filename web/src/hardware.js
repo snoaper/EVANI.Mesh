@@ -19,6 +19,8 @@ export { SPEC }
 //   "GPU: 0% busy (NVIDIA GeForce RTX 4060 Ti); video memory 2.4 GB of 8.0 GB used. ..."
 //   "GPU: 12% busy. Headroom ..."                 (Windows' counters: no name, no memory)
 //   "GPU: unknown (the NVIDIA tool did not answer just now). ..."
+//   "GPU: unknown (NVIDIA GeForce RTX 4060 Ti); video memory 8.0 GB in all. Not read just now: ..."   (total only)
+//   "GPU: 12% busy (NVIDIA GeForce RTX 4060 Ti); video memory 8.0 GB in all (how much is in use wasn't read just now)"
 // → { ramGb, gpus: [{ name, vramGb, known }] }, or null when the text isn't in a form this knows. known: the line
 // gave both the card's name and its memory.
 export function parseResourceCheck(text) {
@@ -28,8 +30,12 @@ export function parseResourceCheck(text) {
   const gpus = []
   for (const line of text.split(/\r?\n/)) {
     if (!/^\s*GPU\b/i.test(line)) continue
-    const name = /\((.+?)\)\s*(?:;|$)/.exec(line) // "(Intel(R) UHD Graphics);" keeps its own brackets
-    const vram = /video memory\s*[\d.]+\s*GB of\s*([\d.]+)\s*GB/i.exec(line)
+    // The card's name sits before "video memory"; what follows it (e.g. "(how much is in use wasn't read just now)")
+    // is not a name. "(Intel(R) UHD Graphics);" keeps its own brackets.
+    const head = line.split(/video memory/i)[0]
+    const name = /\((.+?)\)\s*(?:;|$)/.exec(head)
+    // "video memory 2.4 GB of 8.0 GB used" or, when only the total was read, "video memory 8.0 GB in all".
+    const vram = /video memory\s*[\d.]+\s*GB of\s*([\d.]+)\s*GB/i.exec(line) || /video memory\s*([\d.]+)\s*GB in all/i.exec(line)
     const n = name ? name[1].trim() : ''
     const gb = vram ? Number(vram[1]) : 0
     gpus.push({ name: n, vramGb: gb, known: Boolean(n && gb > 0) })

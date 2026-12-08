@@ -143,9 +143,9 @@ function refuse(action, error) {
   S.srv.refusal = { action, text, state: '' }
 }
 
-// Install refused because E.Mesh's own files couldn't be got (Evani.App's reason: no address yet, offline, private or
+// Install refused because E.Mesh's own files couldn't be got (Evani.App's reason: offline, private or
 // gone, a download that isn't E.Mesh, a folder with other files): its words get a card of their own with Retry (0.5.7).
-const FETCH_REASONS = ['no-source', 'fetch-failed', 'offline', 'no-access', 'bad-source', 'bad-download', 'folder-not-empty', 'stopped']
+const FETCH_REASONS = ['fetch-failed', 'offline', 'no-access', 'bad-source', 'bad-download', 'folder-not-empty', 'stopped']
 function fetchRefusal(action, e) {
   const reason = e && e.data && e.data.reason
   return action === 'install' && typeof reason === 'string' && FETCH_REASONS.includes(reason)

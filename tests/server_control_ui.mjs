@@ -391,7 +391,7 @@ try {
     assert.equal(await page.isHidden('#srv-stop'), true)
     if (mode === 'cant-run') await wordsOnTop(page, 'card', words, `11-refused-${mode}`)
   }
-  // E.Mesh's files couldn't be fetched (tab 0.5.7): no dead end, a card of its own with the reason and Retry.
+  // E.Mesh's files couldn't be fetched (tab 0.5.7): no dead end, a card of its own with the reason and Retry (not for 'no-source': Evani.App without a fetch).
   const fetchCard = async (words, name) => {
     await page.waitForFunction(() => /couldn’t be fetched/.test(document.querySelector('#srv-title').textContent), null, { timeout: 10000 })
     assert.match(await page.textContent('#srv-text'), words, 'the reason is the card\'s text')
@@ -405,9 +405,16 @@ try {
   await page.goto(TAB + '?service=no-source', { waitUntil: 'load' })
   await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed', null, { timeout: 20000 })
   await page.click('#srv-go')
-  await fetchCard(/files aren’t on this PC yet/, '11-fetch-no-source')
-  await sleep(3500) // more status looks ("not-installed"): the card stays
-  await fetchCard(/files aren’t on this PC yet/, '11-fetch-no-source')
+  // Today's Evani.App fetches nothing and answers reason 'no-source': that is a plain refusal (the words on top of the
+  // Install card, as in 0.5.5), never the "couldn't be fetched" card, whose Retry would only get the same answer.
+  await wordsShown(page, 'card', /files aren’t on this PC yet/)
+  assert.doesNotMatch(await page.textContent('#srv-title'), /couldn’t be fetched/)
+  assert.notEqual((await page.textContent('#srv-go')).trim(), 'Retry', 'no Retry loop')
+  assert.equal(await state(page), 'not-installed')
+  await sleep(3500) // more status looks ("not-installed"): the words stay
+  await wordsShown(page, 'card', /files aren’t on this PC yet/)
+  assert.doesNotMatch(await page.textContent('#srv-title'), /couldn’t be fetched/)
+  await wordsOnTop(page, 'card', /files aren’t on this PC yet/, '11-refused-no-source')
   await page.goto(TAB + '?service=fetch-offline', { waitUntil: 'load' })
   await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed', null, { timeout: 20000 })
   await page.click('#srv-go')
