@@ -31,9 +31,25 @@ how), `install.json` and `install.log`.
 
 ## Stop without Evani.App's hook
 
-The tab can always stop the server through its file mailbox: a `stop` request in `.evani/tabs/emesh/requests/`.
+The tab can stop a running server through its file mailbox: a `stop` request in `.evani/tabs/emesh/requests/`.
 The server writes a last `status.json` saying `stopped`, ends its children by PID and exits. The web page served by
 the server can stop it with `POST /api/shutdown` and the header `X-EMesh: stop` (another web page can't send it).
+The mailbox is only tried while the server's heartbeat is live: an install, or a server still starting, has no reader,
+so a Stop Evani.App refuses there stays refused in its own words.
+
+## A refused Start, Stop or Install (tab 0.5.5)
+
+One rule for every state (running, starting, installing, the installer getting ready, stopped, error, not installed),
+with or without Evani.App's launcher and with or without a mailbox file:
+- **Where**: in the centred card's hint line while a card covers the work area (it hides the actions bar and `#msg`);
+  with no card (E.Mesh running, where Stop is the only server button) in a small notice right under Stop, above
+  everything (the actions bar may be under Convert to code, or far down at narrow widths). Never in `#msg`.
+- **Which words**: Evani.App's own refusal (busy, needs a click, can't run here, ...). When it refused Stop and the
+  mailbox can't be used either, still Evani.App's words; the mailbox's own line only shows when there is no launcher.
+- **How long**: until a later Start, Stop or Install is answered, the state moves on by itself (the first state after
+  the refusal is noted; any other one clears the words, e.g. install-failed after a refused Stop install), or the owner
+  hides them with ×. While an action is on its way the old words step aside. A refused action puts back the card it
+  replaced (no "Stopping…" or "Starting…" left behind).
 
 ## Evani.App's side (its contract: `src/shared/emeshService.ts` and `src/main/emeshServiceCore.ts` there)
 
@@ -71,7 +87,9 @@ start by hand, where one is missing (Stop then works through the mailbox). `tab/
   environment, a pipe for status and stop, a file for start and install) on a test port; the answer read as Evani.App
   reads it; `EMESH_PROJECT_ROOTS` with two roots reaching the server; an install in progress seen and ended by `ctl stop`.
 - `tests/tab_harness/fake-evani.js` mirrors Evani.App's bridge (frozen object, -32007 without a click, cleaned answers,
-  refusals with codes); `?service=real|installing|not-installed|install-failed|getting-ready|no-source|cant-run|no-folder`.
+  refusals with codes); `?service=real|installing|not-installed|install-failed|getting-ready|getting-ready-stop-fails|no-source|cant-run|no-folder|scripted`
+  (`scripted&state=<state>`, with `__fakeEvani.setState()` to move on by itself), `&refuse=<verb>[.<verb>]` (busy, once
+  per mention, real and scripted) and `&nofiles=1` (no small project file for the mailbox).
 
 - `tests/test_launcher.py` (more under "Evani.App's side" above): status, start once, stop, crash, a server started by hand, the mailbox stop, the shutdown
   header, a port held by another program, install and its steps, the four verbs only; `-m gpu` adds the graphics card

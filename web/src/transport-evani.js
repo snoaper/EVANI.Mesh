@@ -171,20 +171,27 @@ export class EvaniTransport {
 
   // Stop at once: Evani.App's launcher ends the whole process tree from outside; without it, the server is
   // asked through the tab's mailbox and ends its own tree (the worker on the graphics card included).
-  // An install has no server to ask, so if Evani.App refuses Stop there the refusal stands (the install still runs).
-  async stopServer({ install = false } = {}) {
+  // The mailbox only has a reader while the server's heartbeat is live (online): an install, or a server still starting,
+  // has none, so there a refusal from Evani.App stands in its own words (the install or the start carries on).
+  // When the mailbox can't be used either, Evani.App's refusal is the one shown: it says why and what to do (try again).
+  async stopServer({ install = false, online = true } = {}) {
+    let refused = null
     if (this.can('stop')) {
       try {
         return await this.serviceAct('stop')
       } catch (e) {
-        if (install) throw e
-        /* fall back to the mailbox */
+        if (install || !online) throw e
+        refused = e // fall back to the mailbox
       }
     }
-    const top = await window.evani.files.list('')
-    const file = (top.entries || []).filter((e) => e.type === 'file' && e.size > 0 && e.size < 1024 * 1024).sort((a, b) => a.size - b.size)[0]
-    if (!file) throw new Error('E.Mesh could not be asked to stop from this project.')
-    await this.request('stop', {}, file.name)
+    try {
+      const top = await window.evani.files.list('')
+      const file = (top.entries || []).filter((e) => e.type === 'file' && e.size > 0 && e.size < 1024 * 1024).sort((a, b) => a.size - b.size)[0]
+      if (!file) throw new Error('E.Mesh could not be asked to stop from this project.')
+      await this.request('stop', {}, file.name)
+    } catch (e) {
+      throw refused || e
+    }
     return { ok: true }
   }
 

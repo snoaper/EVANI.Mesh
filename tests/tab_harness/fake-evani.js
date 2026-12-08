@@ -32,6 +32,7 @@
     laptop: [RAM('15.7'), 'CPU: 20% busy over about 1 second, 8 cores.', GPU('Intel(R) UHD Graphics', '0.3', '2.0')],
   }
   const hw = new URLSearchParams(location.search).get('hw') || 'ok'
+  const nofiles = new URLSearchParams(location.search).get('nofiles') === '1'
   window.evani = {
     api: { version: 1 },
     callTool: async (name, args) => {
@@ -53,7 +54,11 @@
     on: (ev, fn) => { (handlers[ev] = handlers[ev] || []).push(fn) },
     files: {
       read: async (p, as) => j(await fetch(`/proj/${encodeURI(p)}?as=${as || 'text'}`, { cache: 'no-store' })),
-      list: async (p) => j(await fetch(`/list?path=${encodeURIComponent(p || '')}`, { cache: 'no-store' })),
+      // ?nofiles=1: the project's top folder has no small file, so the tab's mailbox has nothing to copy a request with.
+      list: async (p) => {
+        const r = await j(await fetch(`/list?path=${encodeURIComponent(p || '')}`, { cache: 'no-store' }))
+        return nofiles && !p ? { ...r, entries: (r.entries || []).filter((e) => e.type !== 'file') } : r
+      },
       copy: async (from, to) => j(await fetch('/copy', { method: 'POST', body: JSON.stringify({ from, to }) })),
       save: async ({ name, data }) => {
         const size = data && data.size ? data.size : String(data).length
@@ -95,6 +100,10 @@
   //   getting-ready-stop-fails   as getting-ready but never shows E.Mesh's own install; the first Stop is refused (busy)
   //   no-source / cant-run   Install is refused (-32015 / -32014) in Evani.App's words
   //   no-folder     every call is refused (-32015): E.Mesh's folder isn't set
+  //   scripted      status says &state=<state> (default stopped); an answered start goes to starting, stop to stopped (or
+  //                 install-failed from installing), install to installing; window.__fakeEvani.setState(s) moves the
+  //                 launcher on by itself
+  //   &refuse=<verb>[.<verb>...]  (real and scripted) the next call of a named verb is refused as busy (-32009), once per mention
   //   (left out)    no bridge: an Evani.App that can't start E.Mesh from the tab yet
   // Like the real one: the object is frozen; Start, Stop and Install reject with -32007 unless the visible tab has a real
   // click (user activation) just now; every answer is cleaned (only the known fields, each type-checked; an unknown state
@@ -144,6 +153,15 @@
     'install-failed': { ok: true, state: 'install-failed', port: 8931, download: DL, message: 'The install did not finish: no internet connection.' },
     stopped: { ok: true, state: 'stopped', port: 8931, download: DL, last: null, message: 'E.Mesh is not running.' },
   }
+  const BUSY = 'E.Mesh is busy with another request. Try again in a moment.'
+  const refusals = {} // verb -> how many of its next calls are refused
+  for (const verb of (new URLSearchParams(location.search).get('refuse') || '').split('.').filter(Boolean)) refusals[verb] = (refusals[verb] || 0) + 1
+  const busyOnce = (verb) => {
+    if (refusals[verb] > 0) {
+      refusals[verb]--
+      throw refuse(-32009, BUSY, { reason: 'busy' })
+    }
+  }
   const READY = 'E.Mesh is still getting its installer ready. This can take a few minutes; its progress shows here.'
   const bridge = (handle) => {
     const t0 = Date.now()
@@ -164,9 +182,23 @@
   }
   if (mode === 'real') {
     bridge(async (verb) => {
+      busyOnce(verb)
       const body = await (await fetch(`/service/${verb}`, { method: 'POST', body: '{}' })).json()
       if (body.error) throw refuse(body.error.code, body.error.message)
       return body
+    })
+  } else if (mode === 'scripted') {
+    let now = new URLSearchParams(location.search).get('state') || 'stopped'
+    const MESSAGE = { error: 'E.Mesh stopped with an error: its worker could not load the model.', 'install-failed': 'The install did not finish: no internet connection.' }
+    const answer = () => now === 'installing' ? FIXED.installing
+      : { ok: true, state: now, port: 8931, download: DL, message: MESSAGE[now] || '', ...(now === 'starting' || now === 'error' ? { pid: 4243 } : {}) }
+    window.__fakeEvani.setState = (state) => { now = state }
+    bridge(async (verb) => {
+      if (verb !== 'status') busyOnce(verb)
+      if (verb === 'start') now = 'starting'
+      else if (verb === 'stop') now = now === 'installing' ? 'install-failed' : 'stopped'
+      else if (verb === 'install') now = 'installing'
+      return answer()
     })
   } else if (FIXED[mode]) {
     let answer = FIXED[mode]

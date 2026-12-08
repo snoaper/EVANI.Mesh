@@ -39,7 +39,7 @@ const S = {
   clipKeys: new Map(), // library clip name -> the file version loaded into the viewer
   syncing: false,
   // The server's state (server-control.js): when Start or Stop was pressed, and what Evani.App's launcher said.
-  srv: { view: null, starting: 0, stopping: 0, installing: 0, wasOnline: false, service: null, busy: false, refusal: '' },
+  srv: { view: null, starting: 0, stopping: 0, installing: 0, wasOnline: false, service: null, busy: false, refusal: null },
 }
 
 const MAX_PICTURES = 4 // pictures of one object per model, the chosen one included
@@ -130,19 +130,43 @@ function renderStatus() {
   $('#srv-stop').disabled = false // Stop always works, even while a Start is still on its way
 }
 
+// A refused Start, Stop or Install (Evani.App's own words: busy, needs a click, can't run here, ...) follows one rule.
+// Where: in the centred card while one covers the work area (it hides the actions bar and its #msg); with no card
+// (E.Mesh running, where Stop is the only server button) right under the Stop button that was just pressed, above
+// everything, since #msg may be under Convert to code or far below at narrow widths.
+// How long: until a later Start, Stop or Install is answered, the server's state moves on by itself (the first state
+// after the refusal is noted, any other one clears it), or the owner closes the words. While an action is on its way
+// the old words step aside: its own answer replaces them.
+// S.srv.refusal = { action, text, state } (state '' until the first settled look after the refusal).
+function refuse(action, error) {
+  const text = String((error && error.message) || '').trim() || `E.Mesh’s ${action === 'install' ? 'Install' : action === 'stop' ? 'Stop' : 'Start'} did not go through.`
+  S.srv.refusal = { action, text, state: '' }
+}
+
+function noteRefusalState(view) {
+  const r = S.srv.refusal
+  if (!r || S.srv.busy) return
+  if (!r.state) r.state = view.state
+  else if (r.state !== view.state) S.srv.refusal = null // the launcher moved on by itself: the words are stale
+}
+
+function renderSaid(text) {
+  $('#srv-said').hidden = !text
+  $('#srv-said-text').textContent = text || ''
+}
+
 // The big centred card over the work area: Install, Start, the install's progress, or how it stopped.
 function renderServerCard() {
   const view = S.srv.view || serverState({})
   const svc = S.srv.service
   const canStart = T.can('start')
   const c = cardFor(view, { canStart, canInstall: T.can('install'), downloadWords: svc?.download || '' })
+  const refusal = S.srv.busy || !S.srv.refusal ? '' : S.srv.refusal.text
   const box = $('#srv')
   box.hidden = !c.title
   box.dataset.state = view.state
-  if (!c.title) {
-    S.srv.refusal = '' // no card to hold it
-    return
-  }
+  renderSaid(c.title ? '' : refusal)
+  if (!c.title) return
   const set = (id, text) => {
     const el = $(id)
     el.hidden = !text
@@ -152,8 +176,8 @@ function renderServerCard() {
   set('#srv-note', c.note)
   set('#srv-text', c.text)
   set('#srv-small', c.small)
-  // A refused Stop's words (Evani.App's own) live in the card: it covers the actions bar where #msg sits.
-  set('#srv-hint', [S.srv.refusal, c.hint].filter(Boolean).join(' '))
+  set('#srv-hint', [refusal, c.hint].filter(Boolean).join(' '))
+  $('#srv-hint').classList.toggle('bad', !!refusal)
   $('#srv-spin').hidden = !c.spin
   $('#srv-bar-box').hidden = c.bar == null
   if (c.bar != null) $('#srv-bar').style.width = `${Math.max(2, Math.min(100, c.bar))}%`
@@ -166,6 +190,7 @@ function renderServerCard() {
 
 async function serverAction(action) {
   if (S.srv.busy && action !== 'stop') return
+  const before = S.srv.view // shown again at once if this one is refused, not the "Starting…" or "Stopping…" stand-in
   S.srv.busy = true
   renderStatus()
   renderServerCard()
@@ -173,16 +198,14 @@ async function serverAction(action) {
     if (action === 'stop') {
       S.srv.stopping = Date.now()
       S.srv.starting = 0
-      const install = S.srv.view?.state === 'installing'
+      const install = before?.state === 'installing'
       if (!install) { // stopping an install keeps its card until the launcher says it ended
         S.srv.installing = 0
         S.srv.view = serverState({ health: { ok: true, server: S.server || {} }, stopping: S.srv.stopping })
         renderStatus()
         renderServerCard()
       }
-      await T.stopServer({ install })
-      S.srv.refusal = '' // this Stop was answered: the last refusal's words (card and actions bar) are stale
-      msg('')
+      await T.stopServer({ install, online: S.online })
       // Only now is the "installer getting ready" hold let go: if Stop was refused, Evani.App still holds the install
       // and the tab must keep showing it (with Stop install), not fall back to Install.
       S.srv.installing = 0
@@ -202,22 +225,17 @@ async function serverAction(action) {
       // Evani.App's own answer while the installer is still getting ready (no install progress yet): hold "installing".
       S.srv.installing = r && r.state === 'installing' && !r.install ? Date.now() : 0
     }
+    S.srv.refusal = null // answered: an earlier refusal's words are stale
   } catch (e) {
     if (action === 'start') S.srv.starting = 0
     if (action === 'stop') S.srv.stopping = 0
-    if (action === 'stop') {
-      // Stop's refusal goes into the card when one shows (it covers #msg); otherwise #msg is in view.
-      S.srv.refusal = e.message
-      renderServerCard()
-      if ($('#srv').hidden) msg(e.message, true)
-      else msg('')
-    } else {
-      S.srv.refusal = ''
-      msg(e.message, true)
-    }
+    if (before && (action === 'start' || (action === 'stop' && before.state !== 'installing'))) S.srv.view = before
+    refuse(action, e)
   } finally {
     S.srv.busy = false
   }
+  renderStatus()
+  renderServerCard()
   refresh()
 }
 
@@ -999,6 +1017,7 @@ async function refresh() {
   if (service && !(service.state === 'not-installed' || (service.state === 'installing' && !service.install))) S.srv.installing = 0
   const view = serverState({ health: h, service, starting: S.srv.starting, stopping: S.srv.stopping, wasOnline: S.srv.wasOnline, installing: S.srv.installing, serviceError: T.serviceError })
   S.srv.view = view
+  noteRefusalState(view)
   if (view.state === 'running') {
     S.srv.starting = 0
     S.srv.wasOnline = true
@@ -1037,6 +1056,10 @@ function wire() {
   // Stop is at once, no "are you sure": it ends any job that runs (the owner's choice, Dec 2026).
   $('#srv-stop').addEventListener('click', () => serverAction('stop'))
   $('#srv-go').addEventListener('click', (e) => serverAction(e.currentTarget.dataset.action || 'start'))
+  $('#srv-said-x').addEventListener('click', () => {
+    S.srv.refusal = null
+    renderServerCard()
+  })
   $$('.create > .seg .seg-btn').forEach((b) => b.addEventListener('click', () => {
     $$('.create > .seg .seg-btn').forEach((x) => x.classList.toggle('on', x === b))
     $('.src-picture').hidden = b.dataset.src !== 'picture'

@@ -7,8 +7,11 @@
 // port free) back to Start with "E.Mesh stopped."; a crash shows Start with "stopped unexpectedly"; without the
 // hook, Stop still works through the tab's mailbox and Start says how to start by hand; the install screens; the
 // pill stays short; nothing overlaps or is clipped at 1280, 700, 2560, 428 and 360 px; in the narrow tab (600 px and less) the card sits
-// right under the top bar, in view, and the picture panel stays above the viewer while the server runs; a refused Stop shows
-// its words inside the card (on top, in view at 360, 700 and 1280 px) and they clear once the next Stop is answered. Exits 1 on a failure.
+// right under the top bar, in view, and the picture panel stays above the viewer while the server runs. A refused Start, Stop
+// or Install shows its words where the owner looks: in the card while one shows, otherwise right under Stop; on top and in
+// view at 360, 700 and 1280 px, still there several looks later, and gone once a later action is answered, the launcher
+// moves on by itself or the owner hides them. Cases: running with and without Evani.App's launcher and no small project
+// file for the mailbox, starting, installing, the installer getting ready, stopped, error, not installed. Exits 1 on a failure.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -123,6 +126,57 @@ const allWidths = async (page, name) => {
 const state = (page) => page.evaluate(() => document.querySelector('#srv').hidden ? 'running-ui' : document.querySelector('#srv').dataset.state)
 const pill = (page) => page.textContent('#status-text')
 const log = (...a) => console.log('ok -', ...a)
+
+// A refusal's words: on top and in view at 360, 700 and 1280 px, and nowhere else (not hidden under the card in #msg).
+const BUSY = /E\.Mesh is busy with another request/
+const NO_MAILBOX = /could not be asked to stop from this project/
+const SAID = { card: '#srv-hint', top: '#srv-said-text' }
+const wordsShown = (page, where, words) => page.waitForFunction(([sel, src]) => {
+  const el = document.querySelector(sel)
+  return new RegExp(src).test(el.textContent) && !el.closest('[hidden]')
+}, [SAID[where], words.source], { timeout: 15000 })
+async function wordsOnTop(page, where, words, name) {
+  for (const w of [360, 700, 1280]) {
+    await layout(page, w, name)
+    const r = await page.evaluate((where) => {
+      const el = document.querySelector(where === 'card' ? '#srv-hint' : '#srv-said')
+      if (where === 'card') el.scrollIntoView({ block: 'center' }) // the card scrolls inside itself when short
+      else window.scrollTo(0, 0) // Stop was just pressed at the top
+      const b = el.getBoundingClientRect()
+      const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)
+      const other = document.querySelector(where === 'card' ? '#srv-said' : '#srv')
+      return {
+        id: hit && (hit.id || hit.tagName), inside: !!hit && (hit === el || el.contains(hit)), text: el.textContent,
+        inView: b.width > 0 && b.height > 0 && b.top >= 0 && b.left >= 0 && b.bottom <= window.innerHeight && b.right <= window.innerWidth,
+        otherHidden: other.hidden, msg: document.querySelector('#msg').textContent,
+      }
+    }, where)
+    assert.ok(r.inside && r.inView, `${name} at ${w} px: the words are on top and in view (found ${r.id})`)
+    assert.match(r.text, words)
+    assert.ok(r.otherHidden, `${name} at ${w} px: the words show in one place`)
+    assert.doesNotMatch(r.msg, words, `${name} at ${w} px: no copy under the card in the actions bar`)
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
+}
+const wordsGone = (page, words) => page.waitForFunction((src) => {
+  const re = new RegExp(src)
+  const shown = (sel) => { const el = document.querySelector(sel); return !el.closest('[hidden]') && re.test(el.textContent) }
+  return !shown('#srv-hint') && !shown('#srv-said-text') && !re.test(document.querySelector('#msg').textContent)
+}, words.source, { timeout: 15000 })
+// One refused action: open the page, press, the words show and stay (several status looks later), then `clear` and they go.
+async function refusedCase({ name, url, ready, press, where, words = BUSY, held, clear, after }) {
+  await page.goto(TAB + url, { waitUntil: 'load' })
+  await page.waitForFunction(ready, null, { timeout: 30000 })
+  await page.click(press)
+  await wordsShown(page, where, words)
+  await sleep(3500) // a few looks later (0.5.4 lost Stop's words on the first look while running)
+  await wordsShown(page, where, words)
+  if (held) await held()
+  await wordsOnTop(page, where, words, name)
+  await clear()
+  await wordsGone(page, words)
+  if (after) await after()
+}
 
 let ctx
 let page
@@ -331,18 +385,138 @@ try {
     await page.goto(TAB + `?service=${mode}`, { waitUntil: 'load' })
     await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed', null, { timeout: 20000 })
     await page.click('#srv-go')
-    await page.waitForFunction(() => /\S/.test(document.querySelector('#msg').textContent), null, { timeout: 10000 })
-    assert.match(await page.textContent('#msg'), words)
+    await wordsShown(page, 'card', words)
     assert.equal(await state(page), shown)
     assert.equal(await page.isHidden('#srv-stop'), true)
+    if (mode === 'cant-run') await wordsOnTop(page, 'card', words, `11-refused-${mode}`)
   }
   await page.goto(TAB + '?service=no-folder', { waitUntil: 'load' })
   await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'stopped' && !document.querySelector('#srv').hidden, null, { timeout: 20000 })
   assert.match(await page.textContent('#srv-note'), /can’t tell where E\.Mesh’s folder is/)
   await page.click('#srv-go')
-  await page.waitForFunction(() => /folder is/.test(document.querySelector('#msg').textContent), null, { timeout: 10000 })
+  await wordsShown(page, 'card', /folder is/)
+  await sleep(3500)
+  await wordsShown(page, 'card', /folder is/)
   if (shots) await layout(page, 1280, '10-no-folder')
-  log('Evani.App refusals (no files, PC too small, no folder) show in its own words and change nothing')
+  log('Evani.App refusals (no files, PC too small, no folder) show in the card in its own words and change nothing')
+
+  // ---------------------------------------------------------------- refused Stop while running: no card, words under Stop
+  // Evani.App says busy and the project has no small file for the mailbox (the 0.5.4 regression: no words anywhere).
+  let up = ctl('start', '--engine', 'mock', '--wait', '60')
+  assert.equal(up.state, 'running')
+  const runningUi = () => document.querySelector('#srv').hidden && document.querySelector('#status').classList.contains('ok')
+  await refusedCase({
+    name: '12-running-refused-stop', url: '?service=real&refuse=stop.stop&nofiles=1', ready: runningUi, press: '#srv-stop', where: 'top', // Evani.App's words: busy, try again
+    held: async () => {
+      assert.equal(await state(page), 'running-ui', 'still running')
+      assert.equal(await pill(page), 'Running')
+      assert.equal(await page.isVisible('#srv-stop'), true)
+      assert.equal(alive(up.pid), true, 'the server still runs')
+    },
+    clear: () => page.click('#srv-said-x'), // the owner hides them
+    after: async () => {
+      await page.click('#srv-stop') // refused again: the words come back
+      await wordsShown(page, 'top', BUSY)
+      await page.click('#srv-stop') // answered: Evani.App's launcher stops it
+      await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'stopped' && !document.querySelector('#srv').hidden, null, { timeout: 20000 })
+      await wordsGone(page, BUSY)
+      assert.equal(await page.textContent('#srv-note'), 'E.Mesh stopped.')
+      for (let i = 0; i < 40 && alive(up.pid); i++) await sleep(150)
+      assert.equal(alive(up.pid), false, 'the server is gone')
+    },
+  })
+  log('running, Stop refused (busy) and no project file for the mailbox: the words show under Stop at 360/700/1280 px and stay; × hides them; the next answered Stop clears them')
+
+  // The same without Evani.App's launcher (an older Evani.App): only the mailbox, and it has no file to send with.
+  up = ctl('start', '--engine', 'mock', '--wait', '60')
+  assert.equal(up.state, 'running')
+  await refusedCase({
+    name: '13-running-no-launcher', url: '?nofiles=1', ready: runningUi, press: '#srv-stop', where: 'top', words: NO_MAILBOX,
+    held: async () => assert.equal(await state(page), 'running-ui'),
+    clear: async () => { ctl('stop') }, // stopped from elsewhere: the state moves on by itself
+    after: async () => {
+      await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'stopped' && !document.querySelector('#srv').hidden, null, { timeout: 20000 })
+      assert.equal(await page.isHidden('#srv-said'), true)
+    },
+  })
+  log('running without Evani.App’s launcher and no mailbox file: the words show under Stop and go once it stops by itself')
+
+  // ---------------------------------------------------------------- refused Stop during an install
+  const installUi = () => document.querySelector('#srv').dataset.state === 'installing' && !document.querySelector('#srv').hidden
+  await refusedCase({
+    name: '14-installing-refused-stop', url: '?service=scripted&state=installing&refuse=stop', ready: installUi, press: '#srv-stop', where: 'card',
+    held: async () => {
+      assert.equal(await state(page), 'installing', 'the install stays on screen')
+      assert.equal(await pill(page), 'Installing 42%')
+      assert.equal(await page.textContent('#srv-stop'), 'Stop install')
+    },
+    clear: () => page.click('#srv-stop'), // answered this time
+    after: async () => {
+      await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'install-failed', null, { timeout: 15000 })
+      assert.equal(await page.textContent('#srv-go'), 'Try again')
+      assert.equal(await page.isHidden('#srv-hint'), true)
+    },
+  })
+  log('installing, Stop refused: the words show in the install card; the next answered Stop clears them')
+
+  await refusedCase({
+    name: '15-refused-stop-then-install-failed', url: '?service=scripted&state=installing&refuse=stop', ready: installUi, press: '#srv-stop', where: 'card',
+    clear: () => page.evaluate(() => window.__fakeEvani.setState('install-failed')), // the launcher moves on by itself
+    after: async () => {
+      await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'install-failed', null, { timeout: 15000 })
+      assert.equal(await page.textContent('#srv-go'), 'Try again')
+      assert.equal(await page.isHidden('#srv-hint'), true, 'no stale busy words beside Try again')
+      await sleep(3000)
+      assert.equal(await page.isHidden('#srv-hint'), true)
+    },
+  })
+  log('refused Stop, then the install fails by itself: the old words go with the state change')
+
+  // ---------------------------------------------------------------- refused Stop while starting
+  await refusedCase({
+    name: '16-starting-refused-stop', url: '?service=scripted&state=starting&refuse=stop',
+    ready: () => document.querySelector('#srv').dataset.state === 'starting', press: '#srv-stop', where: 'card',
+    held: async () => assert.equal(await state(page), 'starting', 'back to Starting, not left on Stopping'),
+    clear: () => page.click('#srv-stop'),
+    after: () => page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'stopped', null, { timeout: 15000 }),
+  })
+  log('starting, Stop refused: the words show in the Starting card; the next answered Stop clears them')
+
+  // ---------------------------------------------------------------- refused Start (stopped, and after an error)
+  const stoppedUi = () => document.querySelector('#srv').dataset.state === 'stopped' && !document.querySelector('#srv').hidden
+  await refusedCase({
+    name: '17-refused-start', url: '?service=scripted&state=stopped&refuse=start', ready: stoppedUi, press: '#srv-go', where: 'card',
+    held: async () => {
+      assert.equal(await state(page), 'stopped', 'back to the Start card')
+      assert.equal(await page.textContent('#srv-go'), 'Start E.Mesh')
+      assert.equal(await page.isDisabled('#srv-go'), false)
+    },
+    clear: () => page.click('#srv-go'), // answered
+    after: () => page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'starting', null, { timeout: 15000 }),
+  })
+  log('stopped, Start refused: the words show in the Start card; the next answered Start clears them')
+
+  await refusedCase({
+    name: '18-error-refused-start', url: '?service=scripted&state=error&refuse=start',
+    ready: () => document.querySelector('#srv').dataset.state === 'error', press: '#srv-go', where: 'card',
+    held: async () => assert.equal(await state(page), 'error'),
+    clear: () => page.evaluate(() => window.__fakeEvani.setState('stopped')),
+    after: () => page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'stopped', null, { timeout: 15000 }),
+  })
+  log('error, Start refused: the words show in the problem card and go once the launcher moves on')
+
+  // ---------------------------------------------------------------- refused Install
+  await refusedCase({
+    name: '19-refused-install', url: '?service=scripted&state=not-installed&refuse=install',
+    ready: () => document.querySelector('#srv').dataset.state === 'not-installed', press: '#srv-go', where: 'card',
+    held: async () => {
+      assert.equal(await state(page), 'not-installed')
+      assert.equal(await page.textContent('#srv-go'), 'Install E.Mesh')
+    },
+    clear: () => page.click('#srv-go'),
+    after: () => page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'installing', null, { timeout: 15000 }),
+  })
+  log('not installed, Install refused: the words show in the Install card; the next answered Install clears them')
 
   assert.deepEqual(errors, [], 'no page errors')
 } catch (e) {
