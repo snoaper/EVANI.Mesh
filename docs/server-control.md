@@ -35,17 +35,45 @@ The tab can always stop the server through its file mailbox: a `stop` request in
 The server writes a last `status.json` saying `stopped`, ends its children by PID and exits. The web page served by
 the server can stop it with `POST /api/shutdown` and the header `X-EMesh: stop` (another web page can't send it).
 
-## Evani.App's side
+## Evani.App's side (its contract: `src/shared/emeshService.ts` and `src/main/emeshServiceCore.ts` there)
 
-Evani.App gives the built-in E.Mesh tab (and only it) `evani.service.status()`, `start()`, `stop()` and `install()`.
-Each runs exactly `cmd.exe /d /s /c ""<E.Mesh folder>\emesh.cmd" ctl <verb>"` (verbatim arguments), hidden, from a
-real click in the visible tab (status needs no click), and never when Evani.App starts. `tab/tab.json` declares the
-ability with its reason. Until an Evani.App has it, the tab shows Start switched off with how to start by hand, and
-Stop still works through the mailbox.
+Evani.App gives the built-in E.Mesh tab (and only it) `evani.service.status()`, `start()`, `stop()` and `install()`;
+the tab checks each with `typeof evani.service?.<verb> === 'function'` and keeps Start/Install greyed out, with how to
+start by hand, where one is missing (Stop then works through the mailbox). `tab/tab.json` declares the ability.
+
+- **The command**: exactly `cmd.exe /d /s /c ""<E.Mesh folder>\emesh.cmd" ctl <verb>"` (verbatim arguments), hidden, from
+  E.Mesh's folder, at most 30 s (install: 10 min, then Evani.App holds it as "installing" and ends its job tree on Stop
+  or after 45 min). The folder is the one the owner picks in Settings › Tabs › E.Mesh (here `C:\VibeArea\EVANI.Mesh`),
+  else `%LOCALAPPDATA%\E.Mesh`. Evani.App doesn't carry E.Mesh's files, so Install only works where they already exist.
+- **Start, Stop, Install** need a real click in the visible tab (a refusal rejects with code -32007); **status** needs
+  none and is asked at most once a second. Never at Evani.App's own start.
+- **The answer**: the *last non-empty line* of what the command prints, as JSON (a size-capped object); the exit code is
+  not looked at. Status and Stop are read through a pipe (so nothing the launcher leaves running may hold it open); Start
+  and Install are detached and their line is redirected to a file, and that call ends when cmd.exe does (so
+  `emesh.cmd ctl start` exits while the server lives on). Evani.App passes on only the known fields, type-checked
+  (`ok` must be exactly true; an unknown `state` becomes `error`): `ok, state, port, pid, message, last, install{step,
+  steps, pct, text, log_tail}, already, killed, busy, download, log_tail, port_free, seconds`. A refusal of Evani.App's
+  own rejects with an Error that has `code` (-32009 busy, -32014 this PC can't run it, -32015 the folder isn't usable or
+  has no E.Mesh files, -32016 no readable answer) and plain words in `message`, which the tab shows as they are.
+- **The environment** is small: Windows' own variables, `EMESH_*` and `CUDA_PATH*`. No proxy settings and no HF_TOKEN
+  (E.Mesh's downloads don't need a token). `EMESH_PROJECT_ROOTS` is added from Evani.App's project list: the parent
+  folder of each project, `;`-separated, ahead of any value the owner set. E.Mesh reads it (`config.project_roots`) and
+  looks in `<root>\*\.evani\tabs\emesh` for every project's saved models and mailbox. Unset, it is E.Mesh's own parent
+  folder, as before. `ctl start` hands the environment on to the server.
+- **Install and Stop**: E.Mesh's install worker leaves Evani.App's install job on purpose, so Evani.App's own Stop cannot
+  end it; `ctl stop` does (the worker, setup.py, pip, downloads: the whole tree), and the tab shows **Stop install** while
+  the install runs. While Evani.App's installer is still getting ready (before E.Mesh's own install shows steps) the tab
+  holds "Installing" for up to 10 minutes.
 
 ## Tests
 
-- `tests/test_launcher.py`: status, start once, stop, crash, a server started by hand, the mailbox stop, the shutdown
+- `tests/test_service_contract.py`: the real `emesh.cmd ctl <verb>` run as Evani.App runs it (cmd.exe /d /s /c, the small
+  environment, a pipe for status and stop, a file for start and install) on a test port; the answer read as Evani.App
+  reads it; `EMESH_PROJECT_ROOTS` with two roots reaching the server; an install in progress seen and ended by `ctl stop`.
+- `tests/tab_harness/fake-evani.js` mirrors Evani.App's bridge (frozen object, -32007 without a click, cleaned answers,
+  refusals with codes); `?service=real|installing|not-installed|install-failed|getting-ready|no-source|cant-run|no-folder`.
+
+- `tests/test_launcher.py` (more under "Evani.App's side" above): status, start once, stop, crash, a server started by hand, the mailbox stop, the shutdown
   header, a port held by another program, install and its steps, the four verbs only; `-m gpu` adds the graphics card
   check (a child holding 1 GB on the card is gone and the memory is back after Stop).
 - `tests/server_control_state.mjs`: the tab's states from faked answers.

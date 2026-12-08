@@ -201,7 +201,10 @@ try {
   // ---------------------------------------------------------------- a crash
   await page.click('#srv-go')
   await page.waitForFunction(() => document.querySelector('#srv').hidden, null, { timeout: 90000 })
-  const pid2 = ctl('status').pid
+  let at = ctl('status')
+  for (let i = 0; i < 40 && at.state !== 'running'; i++) { await sleep(250); at = ctl('status') } // "starting" names the shim, not the server
+  assert.equal(at.state, 'running')
+  const pid2 = at.pid
   spawnSync('taskkill', ['/PID', String(pid2), '/F'], { windowsHide: true, stdio: 'ignore' }) // not the tab's Stop
   const t2 = Date.now()
   await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'stopped' && !document.querySelector('#srv').hidden, null, { timeout: 20000 })
@@ -238,9 +241,67 @@ try {
   await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'installing', null, { timeout: 10000 })
   assert.equal(await pill(page), 'Installing 42%')
   assert.match(await page.textContent('#srv-text'), /Step 5 of 7: Downloading the model weights/)
-  assert.equal(await page.isHidden('#srv-stop'), true)
+  assert.equal(await page.isVisible('#srv-stop'), true, 'Stop ends an install too')
+  assert.equal(await page.textContent('#srv-stop'), 'Stop install')
   await allWidths(page, '8-installing')
-  log('install: Install E.Mesh with its size, then the progress bar and step')
+  log('install: Install E.Mesh with its size, then the progress bar and step, with Stop install beside the pill')
+
+  // ---------------------------------------------------------------- Stop during an install
+  await page.goto(TAB + '?service=installing', { waitUntil: 'load' })
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'installing', null, { timeout: 20000 })
+  // Playwright's own evaluate counts as a user gesture (5 s of activation), so the calls run from a timer after that.
+  await page.evaluate(() => {
+    window.__api = null
+    setTimeout(async () => {
+      const svc = window.evani.service
+      const refused = {}
+      for (const verb of ['start', 'stop', 'install']) refused[verb] = await svc[verb]().then(() => 'answered', (e) => e.code) // no click now
+      window.__api = { frozen: Object.isFrozen(svc), verbs: Object.keys(svc).sort(), refused, status: await svc.status() }
+    }, 6000)
+  })
+  await page.waitForFunction(() => window.__api, null, { timeout: 15000 })
+  const api = await page.evaluate(() => window.__api)
+  assert.equal(api.frozen, true)
+  assert.deepEqual(api.verbs, ['install', 'start', 'status', 'stop'])
+  assert.deepEqual(api.refused, { start: -32007, stop: -32007, install: -32007 }, 'start, stop and install need a real click')
+  assert.equal(api.status.state, 'installing') // status needs none
+  await page.click('#srv-stop')
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'install-failed', null, { timeout: 15000 })
+  assert.match(await page.textContent('#srv-text'), /The install was stopped/)
+  assert.equal(await page.textContent('#srv-go'), 'Try again')
+  assert.equal(await page.isHidden('#srv-stop'), true)
+  log('Stop install ends the install: the card says so and offers Try again')
+
+  // ---------------------------------------------------------------- Evani.App's installer is still getting ready
+  await page.goto(TAB + '?service=getting-ready', { waitUntil: 'load' })
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed', null, { timeout: 20000 })
+  await page.click('#srv-go')
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'installing', null, { timeout: 10000 })
+  assert.match(await page.textContent('#srv-text'), /installer ready/i) // Evani.App's own words, then the tab's once status looks again
+  assert.equal(await page.isVisible('#srv-stop'), true)
+  await sleep(3500) // status still says not-installed for a few looks: the tab holds "installing"
+  assert.equal(await state(page), 'installing')
+  await page.waitForFunction(() => /Step 5 of 7/.test(document.querySelector('#srv-text').textContent), null, { timeout: 20000 })
+  await allWidths(page, '9-getting-ready')
+  log('installer getting ready: installing is held until E.Mesh\'s own install shows its steps')
+
+  // ---------------------------------------------------------------- Evani.App's refusals, in its words
+  for (const [mode, words, shown] of [['no-source', /files aren’t on this PC yet/, 'not-installed'], ['cant-run', /can’t run E\.Mesh: its graphics card/, 'not-installed']]) {
+    await page.goto(TAB + `?service=${mode}`, { waitUntil: 'load' })
+    await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'not-installed', null, { timeout: 20000 })
+    await page.click('#srv-go')
+    await page.waitForFunction(() => /\S/.test(document.querySelector('#msg').textContent), null, { timeout: 10000 })
+    assert.match(await page.textContent('#msg'), words)
+    assert.equal(await state(page), shown)
+    assert.equal(await page.isHidden('#srv-stop'), true)
+  }
+  await page.goto(TAB + '?service=no-folder', { waitUntil: 'load' })
+  await page.waitForFunction(() => document.querySelector('#srv').dataset.state === 'stopped' && !document.querySelector('#srv').hidden, null, { timeout: 20000 })
+  assert.match(await page.textContent('#srv-note'), /can’t tell where E\.Mesh’s folder is/)
+  await page.click('#srv-go')
+  await page.waitForFunction(() => /folder is/.test(document.querySelector('#msg').textContent), null, { timeout: 10000 })
+  if (shots) await layout(page, 1280, '10-no-folder')
+  log('Evani.App refusals (no files, PC too small, no folder) show in its own words and change nothing')
 
   assert.deepEqual(errors, [], 'no page errors')
 } catch (e) {

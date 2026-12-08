@@ -30,6 +30,8 @@ export class HttpTransport {
   // The local page can stop the server it is served by (it can't start it again: use the Evani tab or emesh.cmd).
   get service() { return null }
   async serviceStatus() { return null }
+  can() { return false }
+  get serviceError() { return '' }
   async stopServer() {
     const r = await fetch(this.base + '/api/shutdown', { method: 'POST', headers: { 'X-EMesh': 'stop' } })
     return json(r)

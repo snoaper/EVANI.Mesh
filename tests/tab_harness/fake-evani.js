@@ -87,35 +87,110 @@
       },
     },
   }
-  // Evani.App's launcher hook for E.Mesh, picked with ?service=<mode> on the page address:
-  //   real       each call runs `emesh.cmd ctl <verb>` through serve.py, as Evani.App does
-  //   installing / not-installed / install-failed   fixed answers, for the install screens
-  //   (left out) no hook: an Evani.App that can't start E.Mesh from the tab yet
+  // Evani.App's service bridge for the E.Mesh tab (src/shared/emeshService.ts there), picked with ?service=<mode>:
+  //   real          each call runs `emesh.cmd ctl <verb>` through serve.py, as Evani.App does
+  //   installing / not-installed / install-failed   fixed answers, for the install screens (stop ends an install)
+  //   getting-ready Install answers "still getting its installer ready" while status still says not-installed, then
+  //                 E.Mesh's own install shows
+  //   no-source / cant-run   Install is refused (-32015 / -32014) in Evani.App's words
+  //   no-folder     every call is refused (-32015): E.Mesh's folder isn't set
+  //   (left out)    no bridge: an Evani.App that can't start E.Mesh from the tab yet
+  // Like the real one: the object is frozen; Start, Stop and Install reject with -32007 unless the visible tab has a real
+  // click (user activation) just now; every answer is cleaned (only the known fields, each type-checked; an unknown state
+  // is "error"); a refusal is an Error with `code` (and `data`).
   const mode = new URLSearchParams(location.search).get('service')
   const calls = (window.__fakeEvani.service = [])
   const DL = 'about 30 GB to download (18 GB model weights, 12 GB Python packages and tools); needs 35 GB free'
-  const FAKE = {
-    installing: { ok: true, state: 'installing', port: 8931, download: DL, install: { step: 5, steps: 7, pct: 42, text: 'Downloading the model weights' } },
+  const STATES = ['not-installed', 'installing', 'install-failed', 'cant-run', 'stopped', 'starting', 'running', 'error']
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+  const text = (v, max, lines) => typeof v !== 'string' ? '' : (lines ? v.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '') : v.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ')).trim().slice(0, max)
+  const whole = (v, lo, hi) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : null
+  // emeshService.ts cleanServiceAnswer: what the page gets from a launcher answer.
+  const clean = (raw) => {
+    const inst = isObj(raw.install) ? raw.install : null
+    const steps = inst ? (whole(inst.steps, 0, 1000) ?? 0) : 0
+    return {
+      ok: raw.ok === true,
+      state: STATES.includes(raw.state) ? raw.state : 'error',
+      port: whole(raw.port, 1, 65535),
+      pid: whole(raw.pid, 1, 0xffffffff),
+      message: text(raw.message, 500),
+      last: typeof raw.last === 'string' ? text(raw.last, 300) || null : null,
+      install: inst ? {
+        step: Math.min(whole(inst.step, 0, 1000) ?? 0, steps || 1000), steps,
+        pct: typeof inst.pct === 'number' && Number.isFinite(inst.pct) ? Math.min(100, Math.max(0, Math.round(inst.pct * 10) / 10)) : 0,
+        text: text(inst.text, 300), log_tail: text(inst.log_tail, 4000, true),
+      } : null,
+      already: raw.already === true,
+      killed: Array.isArray(raw.killed) ? raw.killed.map((p) => whole(p, 1, 0xffffffff)).filter((p) => p !== null).slice(0, 64) : [],
+      busy: raw.busy === true,
+      download: text(raw.download, 300),
+      log_tail: text(raw.log_tail, 4000, true),
+      port_free: typeof raw.port_free === 'boolean' ? raw.port_free : null,
+      seconds: typeof raw.seconds === 'number' && Number.isFinite(raw.seconds) && raw.seconds >= 0 ? Math.min(Math.round(raw.seconds * 10) / 10, 86400) : null,
+    }
+  }
+  const refuse = (code, message, data) => Object.assign(new Error(message), { code }, data ? { data } : {})
+  const WORD = { start: 'Start', stop: 'Stop', install: 'Install' }
+  const needsClick = (verb) => {
+    if (verb !== 'status' && !(navigator.userActivation && navigator.userActivation.isActive)) {
+      throw refuse(-32007, `E.Mesh’s ${WORD[verb]} needs your click in the E.Mesh tab.`)
+    }
+  }
+  const FIXED = {
+    installing: { ok: true, state: 'installing', port: 8931, pid: 4242, download: DL, install: { step: 5, steps: 7, pct: 42, text: 'Downloading the model weights', log_tail: '' } },
     'not-installed': { ok: true, state: 'not-installed', port: 8931, download: DL, message: 'E.Mesh is not installed on this PC yet.' },
     'install-failed': { ok: true, state: 'install-failed', port: 8931, download: DL, message: 'The install did not finish: no internet connection.' },
+    stopped: { ok: true, state: 'stopped', port: 8931, download: DL, last: null, message: 'E.Mesh is not running.' },
   }
-  if (mode === 'real') {
+  const READY = 'E.Mesh is still getting its installer ready. This can take a few minutes; its progress shows here.'
+  const bridge = (handle) => {
     const t0 = Date.now()
     const call = (verb) => async () => {
       const entry = { verb, at: Date.now() - t0 }
       calls.push(entry)
-      const answer = await (await fetch(`/service/${verb}`, { method: 'POST', body: '{}' })).json()
-      Object.assign(entry, { ms: Date.now() - t0 - entry.at, state: answer.state })
-      return answer
+      try {
+        needsClick(verb)
+        const answer = clean(await handle(verb))
+        Object.assign(entry, { ms: Date.now() - t0 - entry.at, state: answer.state })
+        return answer
+      } catch (e) {
+        entry.error = e.code
+        throw e
+      }
     }
-    window.evani.service = { status: call('status'), start: call('start'), stop: call('stop'), install: call('install') }
-  } else if (FAKE[mode]) {
-    let answer = FAKE[mode]
-    const call = (verb) => async () => {
-      calls.push(verb)
-      if (verb === 'install') answer = FAKE.installing
+    window.evani.service = Object.freeze({ status: call('status'), start: call('start'), stop: call('stop'), install: call('install') })
+  }
+  if (mode === 'real') {
+    bridge(async (verb) => {
+      const body = await (await fetch(`/service/${verb}`, { method: 'POST', body: '{}' })).json()
+      if (body.error) throw refuse(body.error.code, body.error.message)
+      return body
+    })
+  } else if (FIXED[mode]) {
+    let answer = FIXED[mode]
+    bridge(async (verb) => {
+      if (verb === 'install') answer = FIXED.installing
+      else if (verb === 'stop' && answer.state === 'installing') answer = { ...FIXED['install-failed'], message: 'The install was stopped. Install again to carry on where it stopped.' }
       return answer
-    }
-    window.evani.service = { status: call('status'), start: call('start'), stop: call('stop'), install: call('install') }
+    })
+  } else if (mode === 'getting-ready') {
+    let asked = 0
+    let after = 0
+    bridge(async (verb) => {
+      if (verb === 'install') { asked = Date.now(); return { ok: true, state: 'installing', message: READY } }
+      if (verb === 'stop') { asked = 0; after = 0; return { ...FIXED['install-failed'], message: 'The install was stopped.' } }
+      if (!asked) return FIXED['not-installed']
+      after++
+      return after > 4 ? FIXED.installing : FIXED['not-installed'] // E.Mesh's own install shows a few looks later
+    })
+  } else if (mode === 'no-source' || mode === 'cant-run') {
+    bridge(async (verb) => {
+      if (verb !== 'install') return FIXED['not-installed']
+      if (mode === 'cant-run') throw refuse(-32014, 'This PC can’t run E.Mesh: its graphics card has under 8 GB. Nothing was installed or downloaded.', { problems: ['graphics card'] })
+      throw refuse(-32015, 'E.Mesh’s own files aren’t on this PC yet, and this Evani.App doesn’t carry them, so Install can’t start here. Choose the folder that holds E.Mesh in Settings › Tabs › E.Mesh.', { reason: 'no-source' })
+    })
+  } else if (mode === 'no-folder') {
+    bridge(async () => { throw refuse(-32015, 'Evani.App can’t tell where E.Mesh’s folder is (Settings › Tabs › E.Mesh).') })
   }
 })()

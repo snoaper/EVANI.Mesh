@@ -93,13 +93,29 @@ class Settings:
         return REPO / "inbox"
 
 
+def project_roots(raw) -> list[Path]:
+    """The folders whose subfolders are projects (each project keeps its tab files in <project>/.evani/tabs/emesh).
+
+    EMESH_PROJECT_ROOTS is ';'-separated (Evani.App writes it that way: the parent folder of each of its projects, then
+    any the owner set himself); emesh.local.json may hold the same text or a list. Blank entries and quotes around a
+    path are dropped, and a folder named twice counts once (case does not matter on Windows)."""
+    parts = [str(r) for r in raw] if isinstance(raw, list) else str(raw).split(";")
+    out: list[Path] = []
+    seen: set[str] = set()
+    for part in parts:
+        part = part.strip().strip('"').strip()
+        if not part:
+            continue
+        key = os.path.normcase(os.path.normpath(part))
+        if key not in seen:
+            seen.add(key)
+            out.append(Path(part))
+    return out
+
+
 def load() -> Settings:
     local = read_local()
-    roots_raw = _setting("EMESH_PROJECT_ROOTS", "project_roots", str(REPO.parent))
-    if isinstance(roots_raw, list):
-        roots = [Path(r) for r in roots_raw]
-    else:
-        roots = [Path(r) for r in str(roots_raw).split(";") if r.strip()]
+    roots = project_roots(_setting("EMESH_PROJECT_ROOTS", "project_roots", str(REPO.parent)))
     return Settings(
         models_dir=Path(_setting("EMESH_MODELS_DIR", "models_dir", REPO / "models")).resolve(),
         outputs_dir=Path(_setting("EMESH_OUTPUTS_DIR", "outputs_dir", REPO / "outputs")).resolve(),

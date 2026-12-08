@@ -103,11 +103,24 @@ export class EvaniTransport {
     return { ok: true, server: s.server }
   }
 
-  // Evani.App's launcher for E.Mesh (status, start, stop, install), when this Evani.App has it. It only ever runs
-  // E.Mesh's own launcher with one of those four words (backend/emesh/launcher.py); the tab passes nothing else.
+  // Evani.App's launcher for E.Mesh (evani.service.status/start/stop/install), when this Evani.App has it. It only ever
+  // runs E.Mesh's own launcher with one of those four words (backend/emesh/launcher.py); the tab passes nothing else.
+  // Each call resolves with Evani.App's cleaned answer ({ok, state, message, install, ...}) or rejects with an Error that
+  // carries `code` (-32007 needs a click, -32009 busy, -32014 this PC can't run it, -32015 E.Mesh's folder isn't usable,
+  // -32016 no answer). Start, Stop and Install need a real click in the visible tab; status needs none.
   get service() {
     const svc = window.evani && window.evani.service
     return svc && typeof svc.start === 'function' && typeof svc.status === 'function' ? svc : null
+  }
+
+  // Whether one verb can be called here (an older Evani.App has none; a newer one might lack one).
+  can(verb) {
+    const svc = window.evani && window.evani.service
+    return !!svc && typeof svc[verb] === 'function'
+  }
+
+  get serviceError() {
+    return this.svcError || ''
   }
 
   // One status call at a time, never holding the page up: on a busy PC one can take seconds and the page looks
@@ -120,8 +133,10 @@ export class EvaniTransport {
         try {
           const r = await this.service.status()
           if (seq === this.svcSeq) this.keepService(r) // an answer from before a Start or Stop is old news
+          this.svcError = ''
         } catch (e) {
           this.svcLast = null
+          this.svcError = String((e && e.message) || '').slice(0, 300) // Evani.App's own words: its folder isn't set, ...
         } finally {
           this.svcPending = null
         }
@@ -145,19 +160,19 @@ export class EvaniTransport {
   }
 
   async startServer() {
-    if (!this.service) throw new Error('This Evani.App can’t start E.Mesh from the tab yet.')
+    if (!this.can('start')) throw new Error('This Evani.App can’t start E.Mesh from the tab yet.')
     return this.serviceAct('start')
   }
 
   async installServer() {
-    if (!this.service || typeof this.service.install !== 'function') throw new Error('This Evani.App can’t install E.Mesh from the tab yet.')
+    if (!this.can('install')) throw new Error('This Evani.App can’t install E.Mesh from the tab yet.')
     return this.serviceAct('install')
   }
 
   // Stop at once: Evani.App's launcher ends the whole process tree from outside; without it, the server is
   // asked through the tab's mailbox and ends its own tree (the worker on the graphics card included).
   async stopServer() {
-    if (this.service && typeof this.service.stop === 'function') {
+    if (this.can('stop')) {
       try {
         return await this.serviceAct('stop')
       } catch (e) {

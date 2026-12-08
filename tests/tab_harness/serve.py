@@ -120,12 +120,33 @@ class H(BaseHTTPRequestHandler):
                 extra = os.environ.get("EMESH_HARNESS_SERVICE_ARGS", "").split()
                 if verb in ("status", "stop", "install"):
                     extra = [a for i, a in enumerate(extra) if a != "--engine" and (i == 0 or extra[i - 1] != "--engine")]
-                # One verbatim command line (as Node's windowsVerbatimArguments): cmd /s strips the outer quotes.
-                r = subprocess.run(f'cmd.exe /d /s /c ""{REPO / "emesh.cmd"}" ctl {verb} {" ".join(extra)}"',
-                                   cwd=str(REPO), capture_output=True, text=True, timeout=60,
-                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                lines = [x for x in r.stdout.splitlines() if x.strip()]
-                return self.send(200, json.loads(lines[-1]) if lines else {"ok": False, "state": "error", "message": r.stderr[-300:]})
+                # One verbatim command line (as Node's windowsVerbatimArguments): cmd /s strips the outer quotes. As in
+                # Evani.App: a small environment (Windows' own variables and EMESH_*), status and stop through a pipe,
+                # start and install detached with the answer redirected to a file; the call ends when cmd.exe does, and
+                # the answer is the last non-empty line, as JSON (the exit code is not looked at).
+                keep = {k.lower() for k in ("SystemRoot SystemDrive windir ComSpec PATH PATHEXT TEMP TMP USERPROFILE USERNAME "
+                                            "USERDOMAIN HOMEDRIVE HOMEPATH APPDATA LOCALAPPDATA ProgramData ProgramFiles "
+                                            "ProgramFiles(x86) ProgramW6432 CommonProgramFiles PUBLIC ALLUSERSPROFILE "
+                                            "COMPUTERNAME OS NUMBER_OF_PROCESSORS").split()}
+                env = {k: v for k, v in os.environ.items()
+                       if k.lower() in keep or k.upper().startswith("EMESH_") or k.upper().startswith("CUDA_PATH")}
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                line = f'cmd.exe /d /s /c ""{REPO / "emesh.cmd"}" ctl {verb} {" ".join(extra)}'
+                if verb in ("start", "install"):
+                    out = HERE.parent.parent / ".evani" / "tmp" / f"service-{verb}-{time.time_ns()}.out"
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    subprocess.run(f'{line} 1>"{out}" 2>nul"', cwd=str(REPO), env=env, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, creationflags=flags)
+                    text = out.read_text(encoding="utf-8", errors="replace")
+                    out.unlink(missing_ok=True)
+                else:
+                    text = subprocess.run(f'{line}"', cwd=str(REPO), env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                                          text=True, timeout=60, creationflags=flags).stdout
+                lines = [x.strip() for x in text.splitlines() if x.strip()]
+                try:
+                    return self.send(200, json.loads(lines[-1]))
+                except (IndexError, ValueError):
+                    return self.send(200, {"error": {"code": -32016, "message": "E.Mesh's launcher gave no answer Evani.App could read."}})
             if u.path == "/gen":
                 out = PROJECT / "generated-images"
                 out.mkdir(exist_ok=True)

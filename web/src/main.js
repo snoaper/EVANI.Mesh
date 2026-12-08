@@ -39,7 +39,7 @@ const S = {
   clipKeys: new Map(), // library clip name -> the file version loaded into the viewer
   syncing: false,
   // The server's state (server-control.js): when Start or Stop was pressed, and what Evani.App's launcher said.
-  srv: { view: null, starting: 0, stopping: 0, wasOnline: false, service: null, busy: false },
+  srv: { view: null, starting: 0, stopping: 0, installing: 0, wasOnline: false, service: null, busy: false },
 }
 
 const MAX_PICTURES = 4 // pictures of one object per model, the chosen one included
@@ -126,6 +126,7 @@ function renderStatus() {
   box.title = more ? `E.Mesh: ${view.pill}. ${more}` : `E.Mesh: ${view.pill}`
   text.title = box.title
   $('#srv-stop').hidden = !view.canStop
+  $('#srv-stop').textContent = view.state === 'installing' ? 'Stop install' : 'Stop E.Mesh' // Stop ends an install too (ctl stop)
   $('#srv-stop').disabled = false // Stop always works, even while a Start is still on its way
 }
 
@@ -133,8 +134,8 @@ function renderStatus() {
 function renderServerCard() {
   const view = S.srv.view || serverState({})
   const svc = S.srv.service
-  const canStart = !!T.service
-  const c = cardFor(view, { canStart, downloadWords: svc?.download || '' })
+  const canStart = T.can('start')
+  const c = cardFor(view, { canStart, canInstall: T.can('install'), downloadWords: svc?.download || '' })
   const box = $('#srv')
   box.hidden = !c.title
   box.dataset.state = view.state
@@ -168,9 +169,12 @@ async function serverAction(action) {
     if (action === 'stop') {
       S.srv.stopping = Date.now()
       S.srv.starting = 0
-      S.srv.view = serverState({ health: { ok: true, server: S.server || {} }, stopping: S.srv.stopping })
-      renderStatus()
-      renderServerCard()
+      S.srv.installing = 0
+      if (S.srv.view?.state !== 'installing') { // stopping an install keeps its card until the launcher says it ended
+        S.srv.view = serverState({ health: { ok: true, server: S.server || {} }, stopping: S.srv.stopping })
+        renderStatus()
+        renderServerCard()
+      }
       await T.stopServer()
     } else if (action === 'start') {
       S.srv.starting = Date.now()
@@ -185,6 +189,8 @@ async function serverAction(action) {
       const r = await T.installServer()
       if (r && r.ok === false) throw new Error(r.message || 'The install did not start.')
       S.srv.service = r && r.state ? r : S.srv.service
+      // Evani.App's own answer while the installer is still getting ready (no install progress yet): hold "installing".
+      S.srv.installing = r && r.state === 'installing' && !r.install ? Date.now() : 0
     }
   } catch (e) {
     if (action === 'start') S.srv.starting = 0
@@ -970,7 +976,9 @@ async function promptGo() {
 async function refresh() {
   const [h, service] = await Promise.all([T.health(), T.serviceStatus ? T.serviceStatus() : null])
   S.srv.service = service
-  const view = serverState({ health: h, service, starting: S.srv.starting, stopping: S.srv.stopping, wasOnline: S.srv.wasOnline })
+  // E.Mesh's own install (or anything else) took over: not Evani.App's "getting ready" answer, nor a plain not-installed.
+  if (service && !(service.state === 'not-installed' || (service.state === 'installing' && !service.install))) S.srv.installing = 0
+  const view = serverState({ health: h, service, starting: S.srv.starting, stopping: S.srv.stopping, wasOnline: S.srv.wasOnline, installing: S.srv.installing, serviceError: T.serviceError })
   S.srv.view = view
   if (view.state === 'running') {
     S.srv.starting = 0

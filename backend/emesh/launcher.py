@@ -314,7 +314,7 @@ def status(port: int | None = None) -> dict:
             "download": DOWNLOAD_WORDS}
     inst = install_state(s)
     if inst.get("state") == "installing":
-        return {**base, "state": "installing", "install": _install_view(inst, s),
+        return {**base, "state": "installing", "pid": inst.get("pid"), "install": _install_view(inst, s),
                 "message": inst.get("text") or "Installing E.Mesh"}
     opened = port_open(s.port)
     h = health(s.port, probe=False) if opened else None

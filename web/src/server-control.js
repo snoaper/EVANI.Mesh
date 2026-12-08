@@ -7,11 +7,15 @@
 //             this Evani.App can't start E.Mesh from the tab yet
 //   starting  ms when the owner pressed Start (cleared once running), stopping: ms when he pressed Stop
 //   wasOnline the server answered earlier in this visit (so a lost heartbeat means it stopped)
+//   installing ms when Install was pressed and Evani.App answered that the installer is still getting ready (before
+//             E.Mesh's own install shows in status, a status of "not-installed" is held as installing)
+//   serviceError  why evani.service.status() could not answer (Evani.App's own words, e.g. E.Mesh's folder isn't set)
 // Out: { state, pill, note, card, canStop, install }
 //   state: installing | not-installed | install-failed | cant-run | starting | running | stopping | stopped | error
 
 export const START_WAIT_MS = 5 * 60 * 1000 // a start that hasn't answered in this time counts as failed
 export const STOP_WAIT_MS = 20 * 1000
+export const INSTALL_WAIT_MS = 10 * 60 * 1000 // Evani.App's installer may need this long to get Python before E.Mesh's own install shows
 
 export const PILL = {
   installing: 'Installing',
@@ -25,7 +29,7 @@ export const PILL = {
   error: 'Error',
 }
 
-export function serverState({ health = null, service = null, starting = 0, stopping = 0, wasOnline = false, now = Date.now() } = {}) {
+export function serverState({ health = null, service = null, starting = 0, stopping = 0, wasOnline = false, installing = 0, serviceError = '', now = Date.now() } = {}) {
   const svc = service && typeof service === 'object' ? service : null
   // After Stop, the launcher's "stopped" (it looked at the port itself) beats a heartbeat a few seconds old
   // (status.json is written every 3 s and only counts as gone after 9).
@@ -37,10 +41,13 @@ export function serverState({ health = null, service = null, starting = 0, stopp
     const pill = state === 'installing' && extra.install && extra.install.pct != null
       ? `Installing ${extra.install.pct}%`
       : busy ? 'Running · working' : PILL[state]
-    return { state, pill, note: '', canStop: state === 'running' || state === 'starting', install: null, ...extra }
+    return { state, pill, note: '', canStop: state === 'running' || state === 'starting' || state === 'installing', install: null, ...extra }
   }
 
-  if (svc && svc.state === 'installing') return out('installing', { install: svc.install || { pct: 0 } })
+  if (svc && svc.state === 'installing') return out('installing', { install: svc.install || { pct: 0, text: svc.message || '' } })
+  if (installing && now - installing < INSTALL_WAIT_MS && svc && svc.state === 'not-installed') {
+    return out('installing', { install: { pct: 0, text: 'Getting the installer ready' } })
+  }
   if (stopping && now - stopping < STOP_WAIT_MS && (online || (svc && ['running', 'starting'].includes(svc.state)))) {
     return out('stopping', { canStop: false })
   }
@@ -59,11 +66,13 @@ export function serverState({ health = null, service = null, starting = 0, stopp
   if (how === 'crashed') note = 'E.Mesh stopped unexpectedly.'
   else if (server.stopped_at || how === 'stopped') note = 'E.Mesh stopped.'
   else if (wasOnline) note = 'E.Mesh stopped unexpectedly.'
+  // Evani.App could not look (its E.Mesh folder isn't set, ...): its words say why Start will not work.
+  if (!svc && serviceError) note = serviceError
   return out('stopped', { note })
 }
 
 // What the centred card says and offers for each state ('' title: no card, the tab is usable).
-export function cardFor(view, { canStart = false, downloadWords = '' } = {}) {
+export function cardFor(view, { canStart = false, canInstall = canStart, downloadWords = '' } = {}) {
   const manual = 'Starting from this tab needs the next Evani.App update. Until then, double-click emesh.cmd in the EVANI.Mesh folder.'
   switch (view.state) {
     case 'running':
@@ -82,12 +91,12 @@ export function cardFor(view, { canStart = false, downloadWords = '' } = {}) {
         title: 'Install E.Mesh',
         text: 'E.Mesh turns pictures into 3D models on this PC’s own graphics card, with no tokens and nothing sent away.',
         small: downloadWords ? `It is ${downloadWords}. It takes 30 to 90 minutes.` : '',
-        button: canStart ? 'Install E.Mesh' : '',
+        button: canInstall ? 'Install E.Mesh' : '',
         action: 'install',
-        hint: canStart ? '' : 'Installing from this tab needs the next Evani.App update.',
+        hint: canInstall ? '' : 'Installing from this tab needs the next Evani.App update.',
       }
     case 'install-failed':
-      return { title: 'The install did not finish', text: view.note || 'Something went wrong while installing.', button: canStart ? 'Try again' : '', action: 'install', small: 'It carries on where it stopped; nothing already downloaded is fetched again.' }
+      return { title: 'The install did not finish', text: view.note || 'Something went wrong while installing.', button: canInstall ? 'Try again' : '', action: 'install', small: 'It carries on where it stopped; nothing already downloaded is fetched again.' }
     case 'cant-run':
       return { title: 'This PC can’t run E.Mesh', text: view.note || 'It needs an NVIDIA graphics card with 8 GB or more and 32 GB of memory.' }
     case 'error':

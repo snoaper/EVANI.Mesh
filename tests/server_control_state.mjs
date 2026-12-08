@@ -1,7 +1,7 @@
 // The tab's server states (web/src/server-control.js) from faked inputs: node tests/server_control_state.mjs
 // Prints one line per case and exits 1 on the first failure. tests/test_launcher.py runs it.
 import assert from 'node:assert/strict'
-import { serverState, cardFor, START_WAIT_MS } from '../web/src/server-control.js'
+import { serverState, cardFor, START_WAIT_MS, INSTALL_WAIT_MS } from '../web/src/server-control.js'
 
 const NOW = 1_800_000_000_000
 const up = { ok: true, server: { busy: false, model: 'TRELLIS.2-4B' } }
@@ -72,10 +72,33 @@ test('installing: the bar, the step and the percent in the pill', () => {
   const v = serverState({ service: svc('installing', { install: { step: 4, steps: 7, pct: 12, text: 'Installing the Python packages' } }), now: NOW })
   assert.equal(v.state, 'installing')
   assert.equal(v.pill, 'Installing 12%')
-  assert.equal(v.canStop, false)
+  assert.equal(v.canStop, true, 'Stop ends an install too (ctl stop)')
   const c = cardFor(v)
   assert.equal(c.bar, 12)
   assert.match(c.text, /^Step 4 of 7: Installing the Python packages$/)
+})
+test('Evani.App\'s installer still getting ready: installing is held while status says not-installed', () => {
+  const held = serverState({ service: svc('not-installed'), installing: NOW - 5000, now: NOW })
+  assert.equal(held.state, 'installing')
+  assert.equal(held.pill, 'Installing 0%')
+  assert.equal(cardFor(held).text, 'Getting the installer ready')
+  assert.equal(held.canStop, true)
+  assert.equal(serverState({ service: svc('installing', { install: { step: 2, steps: 7, pct: 8, text: 'Getting Python 3.11' } }), installing: NOW - 5000, now: NOW }).install.pct, 8, 'E.Mesh\'s own install takes over')
+  assert.equal(serverState({ service: svc('install-failed'), installing: NOW - 5000, now: NOW }).state, 'install-failed', 'a failure shows at once')
+  assert.equal(serverState({ service: svc('not-installed'), installing: NOW - INSTALL_WAIT_MS - 1, now: NOW }).state, 'not-installed', 'not for ever')
+})
+test('each verb is offered only where Evani.App has it', () => {
+  const v = serverState({ service: svc('not-installed'), now: NOW })
+  assert.equal(cardFor(v, { canStart: true, canInstall: false }).button, '')
+  assert.match(cardFor(v, { canStart: true, canInstall: false }).hint, /next Evani\.App update/)
+  assert.equal(cardFor(v, { canStart: true, canInstall: true }).button, 'Install E.Mesh')
+  assert.equal(cardFor(v, { canStart: true }).button, 'Install E.Mesh')
+})
+test('a status Evani.App can\'t answer (its folder isn\'t set) is said in its own words', () => {
+  const v = serverState({ health: { ok: false, reason: 'not-started' }, service: null, serviceError: 'Evani.App can’t tell where E.Mesh’s folder is.', now: NOW })
+  assert.equal(v.state, 'stopped')
+  assert.equal(v.note, 'Evani.App can’t tell where E.Mesh’s folder is.')
+  assert.equal(serverState({ health: gone, service: null, now: NOW }).note, '', 'no words, no note')
 })
 test('not installed: Install E.Mesh with the download size', () => {
   const v = serverState({ service: svc('not-installed'), now: NOW })
