@@ -66,13 +66,16 @@ def test_finds_another_install_s_weights_but_never_its_own(tmp_path):
     roots = tmp_path / "projects"
     make_install(roots / "EVANI.Mesh")
     make_weights(roots / "EVANI.Mesh" / "models")
-    make_install(roots / "Other")  # an E.Mesh-looking folder with no weights: skipped
+    make_install(roots / "E.Mesh")  # an E.Mesh folder with no weights: skipped
+    make_install(roots / "Other")  # not named like E.Mesh: never looked into
+    make_weights(roots / "Other" / "models")
     own = tmp_path / "LocalAppData" / "E.Mesh" / "models"
     assert weights.find_donor(own, [roots]) == (roots / "EVANI.Mesh" / "models").resolve()
     assert weights.find_donor(roots / "EVANI.Mesh" / "models", [roots]) is None
+    assert all("Other" not in str(c) for c in weights.candidates([roots]))
     # An install that keeps its weights elsewhere (its emesh.local.json models_dir) is followed there.
     elsewhere = make_weights(tmp_path / "D" / "weights")
-    make_install(tmp_path / "p2" / "Mesh2", elsewhere)
+    make_install(tmp_path / "p2" / "evani-mesh", elsewhere)
     assert weights.find_donor(own, [tmp_path / "p2"]) == elsewhere.resolve()
     # A plain folder that isn't an E.Mesh install is never looked into, only EMESH_REUSE_MODELS_FROM names folders.
     assert weights.find_donor(own, [tmp_path / "D"]) is None

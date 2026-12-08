@@ -10,6 +10,7 @@ Standard library only (setup imports it before any package is installed). Nothin
 from __future__ import annotations
 
 import json
+import re
 import os
 from pathlib import Path
 
@@ -80,15 +81,20 @@ def is_install(folder: Path) -> bool:
     return (folder / "emesh.cmd").is_file() and (folder / "backend" / "emesh" / "launcher.py").is_file()
 
 
+EMESH_NAME = re.compile(r"^(?:evani[ ._-]?mesh|e[ ._-]?mesh)$", re.IGNORECASE)
+
+
 def candidates(roots: list[Path], extra: list[Path] | None = None) -> list[Path]:
     """Weights folders to look at, in order: EMESH_REUSE_MODELS_FROM (';'-separated weights folders or E.Mesh folders),
-    then every E.Mesh install directly inside a project root (EMESH_PROJECT_ROOTS: Evani.App's project folders' parents)."""
+    then each E.Mesh install directly inside a project root (EMESH_PROJECT_ROOTS: Evani.App's project folders' parents).
+    Only folders named like E.Mesh's own (EVANI.Mesh, E.Mesh, evani-mesh, ...) are looked into: every other project folder
+    (and anything private beside them) is never opened."""
     out: list[Path] = []
     for p in extra or []:
         out.append(_models_dir_of(p) if is_install(p) else p)
     for root in roots:
         try:
-            kids = sorted(c for c in root.iterdir() if c.is_dir())
+            kids = sorted(c for c in root.iterdir() if EMESH_NAME.match(c.name) and c.is_dir())
         except OSError:
             continue
         out.extend(_models_dir_of(k) for k in kids if is_install(k))
