@@ -125,14 +125,24 @@ Evani.App's security worker found that weights reuse trusted another E.Mesh's fo
   skipped entirely: anything already taken from it is removed and the next donor, or the usual download, follows.
   Harmless extra files (pictures, notes, the donor's `hf/modules` copy) are ignored and not copied.
 - **The weights become this install's own.** Setup no longer points `models_dir` at another folder (the old
-  `models_shared` setting is replaced by a checked copy on the next setup run). Code, configs and every small file are
-  **copied**, hashed again while they are copied. Only the big `.safetensors` files are **hard-linked** when the donor
-  is on the same drive (about 16 GB saved): safetensors holds numbers only, nothing in it can run, and a donor that
-  deletes or re-downloads its copy (a new file) leaves this one alone. A link is used only for a plain file whose size
-  and time are still the ones just hashed. `EMESH_REUSE_LINK=0` copies those too.
+  `models_shared` setting is replaced by a checked copy on the next setup run). Everything is **copied by default**, and
+  each copy is hashed **at the target** once it is written (re-read from the new file, not from the donor), so a donor
+  changed between its check and the copy, or a damaged write, is refused and the donor skipped.
+- **Hard links are opt-in: `EMESH_REUSE_LINK=1`** (same drive only, about 16 GB saved, `.safetensors` only). Why copy is
+  the default (decided 9 Dec 2026, after Evani.App's verifier found a gap): a hard link is the *same file* as the donor's.
+  An in-place write through either name changes both; a donor changed between its check and the link (same size, time
+  put back with `os.utime`) would otherwise be kept; and a size+time cache can't see either. A copy has none of that, and
+  costs only disk and a one-off copy. Evani.App passes `EMESH_REUSE_LINK=0` regardless.
+  When links are on: (1) right after `os.link`, the bytes are hashed **through the new link** against the manifest; a
+  mismatch removes the link and the file is copied and checked instead (if that fails too the donor is rejected and
+  setup downloads as usual); (2) the target's own check file records each link's identity (device and file index, which
+  on Windows is the file index, size, times) **and its SHA-256**; (3) a linked file stays shared with the donor, so it is
+  **hashed at every model load while it still has another name** (nothing cached can vouch for it); only once the donor's
+  name is gone is the record trusted, and only while the file is the very one recorded.
 - **Checked again at every model load** (`weights.check_at_load`, in the TRELLIS.2 worker): every manifest `.py` and
-  `.json` must still match, no unlisted code file may sit in a model folder, and a linked file whose size or time
-  changed since it was taken up is hashed again. A mismatch stops the load with "Run E.Mesh's setup again".
+  `.json` must still match, no unlisted code file may sit in a model folder, and each linked file is hashed again as
+  above (cost with links on: a few seconds per load for the 16 GB). A mismatch stops the load with "Run E.Mesh's setup
+  again". Copied files are this install's own and are not re-hashed at load.
 
 **Which donors.** Without `EMESH_MODELS_DIR`: E.Mesh installs inside `EMESH_PROJECT_ROOTS` (only folders named like
 E.Mesh's), then the folders in `EMESH_REUSE_MODELS_FROM`. **With `EMESH_MODELS_DIR` set** (Evani.App's own install):
@@ -141,7 +151,7 @@ only the folders `EMESH_REUSE_MODELS_FROM` names, so reuse happens only when Eva
 **How Evani.App switches reuse back on:** keep `EMESH_MODELS_DIR=<install>\models` and, for `ctl install`, also pass
 `EMESH_REUSE_MODELS_FROM=<the other E.Mesh folder, or its weights folder>` (`;`-separated for several), for example
 the owner's proven checkout. Nothing else changes; a donor that fails any check is simply not used, and setup downloads.
-Optional: `EMESH_REUSE_LINK=0` to copy instead of hard-linking.
+Optional: `EMESH_REUSE_LINK=1` to hard-link the big files instead of copying (not the default; see above).
 
 ## Everything setup downloads is pinned and checked before use (security review R1, 9 Dec 2026)
 
@@ -218,8 +228,10 @@ their licences").
   shallow clone, a zip like GitHub's, no address, a bad address, offline, private or gone, a folder with other files.
 - `tests/test_weights.py`: a new install takes up another E.Mesh's weights only after every file checks out: a changed
   `birefnet.py`, a changed `.safetensors` (same size), a changed config or an extra `.py` / `.bin` rejects the whole donor
-  and nothing from it stays; a clean donor is copied (big files linked) and never written to; the check file is this
-  install's own; the load-time check catches changed code, extra code and a changed link; Evani.App's own install
+  and nothing from it stays; a clean donor is copied (links only with `EMESH_REUSE_LINK=1`) and never written to; the copy is hashed at the
+  target; a donor swapped between its check and the link (same size, time put back) is rejected; an in-place donor edit
+  after install is caught at the next load; the check file is this install's own; the load-time check catches changed
+  code, extra code and a changed link; Evani.App's own install
   reuses only a donor it names; the manifest matches the pins, the pinned pipeline and this PC's own weights.
 - `tests/test_pins.py`: every download refused on a wrong SHA-256 before it is opened (uv through `get-uv.ps1` and the
   launcher, the model zips on both mirrors, RTMPose, Blender, a changed TRELLIS.2 wheel), served from a local test server;

@@ -14,11 +14,13 @@ set it finds instead of downloading it again, but only file by file and only aft
 - **Any mismatch, or an extra code file** (a .py, or a pickle-style weights file) in a donor's model folders, and the
   donor is skipped entirely: what was already taken from it is removed and setup downloads as usual.
 - **The files are this install's own afterwards.** Code, configs and everything small are copied (and hashed again
-  while they are copied, so the bytes kept are the bytes checked). Only the big .safetensors files are hard-linked when
-  the donor is on the same drive (saving about 16 GB): safetensors holds numbers only, so nothing in them can run, and a
-  donor that later deletes or re-downloads its copy doesn't change this one. EMESH_REUSE_LINK=0 copies those too.
-  check_at_load re-checks the code files every time the model loads, and a linked file whose size or time changed is
-  hashed again then (a mismatch stops the load).
+  again once they are written: the copy at the target is what is hashed, not the donor). The big .safetensors files are
+  copied too, unless EMESH_REUSE_LINK=1 opts in to hard links (same drive only, saving about 16 GB). A hard link is
+  verified through the link itself right after it is made (a mismatch removes it and falls back to a checked copy), but
+  it stays the SAME FILE as the donor's: an in-place write through either name changes both. So check_at_load re-hashes
+  every linked file that is still shared with a donor each time the model loads (the size+time cache can't vouch for
+  it), and trusts the cache only for a file that is no longer shared and whose identity (device, file index, size,
+  times) is the one recorded with its hash. A mismatch stops the load.
 
 Which donors are looked at: candidates(). With EMESH_MODELS_DIR set (Evani.App's own install sets it) only the folders
 EMESH_REUSE_MODELS_FROM names deliberately; otherwise also E.Mesh installs inside the project roots.
@@ -228,25 +230,33 @@ def verify_donor(donor: Path, check: CheckFile, say=_quiet) -> dict[str, os.stat
     return stats
 
 
-def _copy_checked(src: Path, dst: Path, sha: str) -> None:
-    """Copies src to dst, hashing the bytes as they are written; dst appears only when they are the pinned ones."""
+def _copy_checked(src: Path, dst: Path, sha: str, say=_quiet) -> None:
+    """Copies src to dst; dst appears only when the bytes now at the target (re-read after they are written, not the
+    donor's) are the pinned ones."""
     tmp = dst.with_name(dst.name + PART)
-    h = hashlib.sha256()
     try:
         with open(src, "rb") as fi, open(tmp, "wb") as fo:
-            for block in iter(lambda: fi.read(8 << 20), b""):
-                h.update(block)
-                fo.write(block)
-        if h.hexdigest() != sha:
-            raise DonorRejected(f"{src.name} changed while it was copied")
+            shutil.copyfileobj(fi, fo, 8 << 20)
+            fo.flush()
+            os.fsync(fo.fileno())
+        if hash_file(tmp, say, dst.name) != sha:
+            raise DonorRejected(f"{src.name} is not the pinned file once copied (it changed, or the copy is damaged)")
         os.replace(tmp, dst)
     finally:
         tmp.unlink(missing_ok=True)
 
 
-def _link(src: Path, dst: Path, want: os.stat_result) -> bool:
-    """Hard-links src to dst when that is possible (same drive, a plain file); True if done. The link is the same
-    file the check hashed only while its size and time are the ones checked, so those are compared again."""
+def _identity(st: os.stat_result) -> dict:
+    """Who a file is, beyond its size and time: device and file index (the Windows file index on Windows), and the
+    change/creation time. A link and the donor's name share all of it."""
+    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "ctime_ns": st.st_ctime_ns, "ino": st.st_ino,
+            "dev": st.st_dev}
+
+
+def _link(src: Path, dst: Path, sha: str, say=_quiet) -> bool:
+    """Hard-links src to dst when that is possible (same drive, a plain file); True if done. The bytes are hashed
+    through the new link before it is kept: a donor changed between its check and now (same size, time put back) fails
+    here. On a mismatch the link is removed and False returned, so the caller copies (and checks that copy) instead."""
     try:
         lst = os.lstat(src)
     except OSError:
@@ -259,27 +269,31 @@ def _link(src: Path, dst: Path, want: os.stat_result) -> bool:
         os.link(src, tmp)
     except OSError:
         return False
-    st = tmp.stat()
-    if (st.st_size, st.st_mtime_ns) != (want.st_size, want.st_mtime_ns):
+    try:
+        ok = hash_file(tmp, say, dst.name) == sha
+    except OSError:
+        ok = False
+    if not ok:
         tmp.unlink(missing_ok=True)
-        raise DonorRejected(f"{src.name} changed after it was checked")
+        return False
     os.replace(tmp, dst)
     return True
 
 
 def link_allowed() -> bool:
-    return os.environ.get("EMESH_REUSE_LINK", "1").strip().lower() not in ("0", "false", "no", "off")
+    """Hard links are opt-in (EMESH_REUSE_LINK=1): a link shares the donor's file, a copy is this install's own."""
+    return os.environ.get("EMESH_REUSE_LINK", "0").strip().lower() in ("1", "true", "yes", "on")
 
 
 def adopt(donor: Path, target: Path, say=_quiet, link: bool | None = None) -> list[str]:
-    """Checks donor against the manifest, then copies (or, for .safetensors on the same drive, hard-links) every file
-    this install is missing into target, and points each Hugging Face cache's refs/main at the pinned commit.
+    """Checks donor against the manifest, then copies (or, with EMESH_REUSE_LINK=1, hard-links .safetensors on the same
+    drive; every link is hashed through itself) every file this install is missing into target, and points each Hugging Face cache's refs/main at the pinned commit.
     Returns the files it linked. On DonorRejected nothing it added is left behind."""
     donor, target = Path(donor), Path(target)
     link = link_allowed() if link is None else link
     check = CheckFile(target)
     try:
-        stats = verify_donor(donor, check, say)
+        verify_donor(donor, check, say)
     finally:
         check.save()  # what was hashed is remembered either way, so a second look is fast
     added: list[Path] = []
@@ -289,22 +303,28 @@ def adopt(donor: Path, target: Path, say=_quiet, link: bool | None = None) -> li
             src, dst = donor / e.rel, target / e.rel
             if dst.exists():
                 try:
-                    if os.path.samefile(src, dst):
+                    same = os.path.samefile(src, dst)
+                except OSError:
+                    same = False
+                if same and link:
+                    if hash_file(dst, say, dst.name) == e.sha256:   # the donor's file under this install's name
                         linked.append(e.rel)
                         continue
-                except OSError:
-                    pass
-                st = dst.stat()
-                if st.st_size == e.size and (check.known(dst, st) or hash_file(dst)) == e.sha256:
-                    continue
-                dst.unlink()
+                    raise DonorRejected(f"{e.rel} is not the pinned file")
+                if same:
+                    dst.unlink()   # a link left by an earlier run, and links are off now: replaced by a checked copy
+                else:
+                    st = dst.stat()
+                    if st.st_size == e.size and (check.known(dst, st) or hash_file(dst)) == e.sha256:
+                        continue
+                    dst.unlink()
             dst.parent.mkdir(parents=True, exist_ok=True)
-            if link and e.rel.lower().endswith(LINKABLE) and _link(src, dst, stats[e.rel]):
+            if link and e.rel.lower().endswith(LINKABLE) and _link(src, dst, e.sha256, say):
                 linked.append(e.rel)
             else:
                 if e.size > (64 << 20):
                     say(f"Copying {Path(e.rel).name} ({e.size >> 20} MB)")
-                _copy_checked(src, dst, e.sha256)
+                _copy_checked(src, dst, e.sha256, say)
             added.append(dst)
             if not e.rel.lower().endswith(ALWAYS_HASH):
                 check.remember(dst, dst.stat(), e.sha256)
@@ -317,9 +337,10 @@ def adopt(donor: Path, target: Path, say=_quiet, link: bool | None = None) -> li
         ref = target / "hf" / "hub" / f"models--{repo.replace('/', '--')}" / "refs" / "main"
         ref.parent.mkdir(parents=True, exist_ok=True)
         ref.write_text(sec["revision"], encoding="utf-8")
+    manifest_sha = {e.rel: e.sha256 for e in entries()}
     for rel in linked:
         st = (target / rel).stat()
-        check.linked[rel] = {"size": st.st_size, "mtime_ns": st.st_mtime_ns}
+        check.linked[rel] = {**_identity(st), "sha256": manifest_sha[rel]}
     check.donor = str(donor)
     check.save()
     return linked
@@ -327,8 +348,8 @@ def adopt(donor: Path, target: Path, say=_quiet, link: bool | None = None) -> li
 
 def check_at_load(models_dir: Path | str) -> None:
     """Run before the model loads: every code and config file the manifest lists that this weights folder holds must
-    match, no unlisted code file may sit in a model folder, and a hard-linked file whose size or time changed since it
-    was taken up is hashed again. Raises WeightsNotTrusted otherwise."""
+    match, no unlisted code file may sit in a model folder, and every hard-linked file still shared with a donor is hashed
+    again (see _linked_file_trusted). Raises WeightsNotTrusted otherwise."""
     root = Path(models_dir)
     listed = {e.rel for e in entries()}
     extra = [rel for rel in _extras(root, listed)]
@@ -343,11 +364,23 @@ def check_at_load(models_dir: Path | str) -> None:
                 raise WeightsNotTrusted(f"{e.rel} in E.Mesh's weights folder is not the pinned file. "
                                         "Run E.Mesh's setup again.")
         elif e.rel in check.linked and p.is_file():
-            st, rec = p.stat(), check.linked[e.rel]
-            if (st.st_size, st.st_mtime_ns) != (rec.get("size"), rec.get("mtime_ns")):
-                if st.st_size != e.size or hash_file(p) != e.sha256:
-                    raise WeightsNotTrusted(f"{e.rel} (linked from another E.Mesh) has changed. "
-                                            "Run E.Mesh's setup again.")
+            if not _linked_file_trusted(p, check.linked[e.rel], e):
+                raise WeightsNotTrusted(f"{e.rel} (linked from another E.Mesh) has changed. "
+                                        "Run E.Mesh's setup again.")
+
+
+def _linked_file_trusted(p: Path, rec: dict, e: Entry) -> bool:
+    """A linked file is the donor's file under this install's name, so while it is still shared (more than one name)
+    the cache can't vouch for it: whoever writes through the donor's name changes it and can put its size and time
+    back. It is hashed every time then. Once it is this install's alone (the donor's name is gone), the recorded hash is
+    trusted only while the file is the very file recorded (device, file index, size, times); anything else, or a
+    missing or old record, is hashed."""
+    st = p.stat()
+    if st.st_size != e.size:
+        return False
+    if st.st_nlink <= 1 and rec.get("sha256") == e.sha256 and all(rec.get(k) == v for k, v in _identity(st).items()):
+        return True
+    return hash_file(p) == e.sha256
 
 
 # ---------------------------------------------------------------- where donors are looked for

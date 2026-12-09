@@ -55,6 +55,11 @@ def _fake_manifest(monkeypatch):
     monkeypatch.delenv("EMESH_REUSE_LINK", raising=False)
 
 
+@pytest.fixture
+def link_on(monkeypatch):
+    monkeypatch.setenv("EMESH_REUSE_LINK", "1")
+
+
 def make_weights(models: Path, skip: str | None = None, revisions: dict | None = None) -> Path:
     revs = revisions or pins.HF_REVISIONS
     for repo, files in HF_FILES.items():
@@ -137,7 +142,7 @@ def test_finds_another_install_s_weights_but_never_its_own(tmp_path):
 
 # ---------------------------------------------------------------- every donor file checked
 
-def test_a_clean_donor_is_accepted_and_becomes_this_install_s_own(tmp_path):
+def test_a_clean_donor_is_accepted_and_becomes_this_install_s_own(tmp_path, link_on):
     donor = make_weights(tmp_path / "donor")
     before = snapshot(donor)
     own = tmp_path / "new" / "models"
@@ -157,6 +162,21 @@ def test_a_clean_donor_is_accepted_and_becomes_this_install_s_own(tmp_path):
     assert set(check["linked"]) == {e.rel for e in weights.entries() if e.rel.endswith(".safetensors")}
     weights.check_at_load(own)
     assert any("Took up the checked weights" in line for line in lines)
+
+
+def test_copy_is_the_default_and_link_is_opt_in(tmp_path, monkeypatch):
+    assert not weights.link_allowed()
+    for v in ("1", "true", "On"):
+        monkeypatch.setenv("EMESH_REUSE_LINK", v)
+        assert weights.link_allowed()
+    for v in ("0", "", "off", "no"):
+        monkeypatch.setenv("EMESH_REUSE_LINK", v)
+        assert not weights.link_allowed()
+    monkeypatch.delenv("EMESH_REUSE_LINK")
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    assert weights.reuse(own, [], [donor]) is not None
+    assert not any(os.path.samefile(own / e.rel, donor / e.rel) for e in weights.entries())
 
 
 def test_link_off_copies_everything(tmp_path, monkeypatch):
@@ -244,7 +264,7 @@ def test_a_second_check_is_fast_but_code_is_always_hashed(tmp_path, monkeypatch)
 
 # ---------------------------------------------------------------- checked again when the model loads
 
-def test_check_at_load_catches_changed_code_extra_code_and_a_changed_link(tmp_path):
+def test_check_at_load_catches_changed_code_extra_code_and_a_changed_link(tmp_path, link_on):
     donor = make_weights(tmp_path / "donor")
     own = tmp_path / "own"
     weights.reuse(own, [], [donor])
@@ -261,6 +281,151 @@ def test_check_at_load_catches_changed_code_extra_code_and_a_changed_link(tmp_pa
     tamper(donor / FLOW_ST)  # written in place through the donor's name: the linked file changes too
     with pytest.raises(weights.WeightsNotTrusted, match="has changed"):
         weights.check_at_load(own)
+
+
+def _swap_in_place(path: Path, byte: int = 0) -> None:
+    """Same size, different bytes, modification time put back: what a size+time check can't see."""
+    st = path.stat()
+    old = path.read_bytes()
+    with open(path, "r+b") as f:
+        f.write(bytes([old[byte] ^ 1]))
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert path.stat().st_mtime_ns == st.st_mtime_ns and path.stat().st_size == st.st_size
+
+
+def test_an_in_place_donor_edit_with_the_time_restored_is_caught_at_the_next_load(tmp_path, link_on):
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    assert weights.reuse(own, [], [donor]) is not None
+    weights.check_at_load(own)
+    _swap_in_place(donor / FLOW_ST)  # through the donor's name: the linked file is the same file
+    assert (own / FLOW_ST).read_bytes() == (donor / FLOW_ST).read_bytes()
+    with pytest.raises(weights.WeightsNotTrusted, match="has changed"):
+        weights.check_at_load(own)
+
+
+def test_an_in_place_edit_through_this_install_s_name_is_caught_too(tmp_path, link_on):
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    weights.reuse(own, [], [donor])
+    _swap_in_place(own / RMBG_ST)
+    with pytest.raises(weights.WeightsNotTrusted, match="has changed"):
+        weights.check_at_load(own)
+
+
+def test_the_link_record_holds_the_file_identity_and_hash(tmp_path, link_on):
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    weights.reuse(own, [], [donor])
+    rec = json.loads((own / weights.CHECK_FILE).read_text(encoding="utf-8"))["linked"][FLOW_ST]
+    st = (own / FLOW_ST).stat()
+    want = {e.rel: e.sha256 for e in weights.entries()}[FLOW_ST]
+    assert rec["sha256"] == want and rec["ino"] == st.st_ino and rec["dev"] == st.st_dev
+    assert rec["size"] == st.st_size and rec["mtime_ns"] == st.st_mtime_ns
+
+
+def test_a_link_no_longer_shared_is_trusted_from_its_record_only_while_it_is_the_recorded_file(tmp_path, link_on,
+                                                                                               monkeypatch):
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    weights.reuse(own, [], [donor])
+    (donor / FLOW_ST).unlink()  # the donor lets go of its name: this install's file is its own alone
+    hashed: list[str] = []
+    real = weights.hash_file
+    monkeypatch.setattr(weights, "hash_file", lambda p, *a, **k: hashed.append(Path(p).name) or real(p, *a, **k))
+    weights.check_at_load(own)
+    assert "shape_flow.safetensors" not in hashed  # alone, and the very file recorded: the record is enough
+    info = json.loads((own / weights.CHECK_FILE).read_text(encoding="utf-8"))
+    info["linked"][FLOW_ST]["sha256"] = ""  # a missing or old hash is never trusted: hashed again (and still fine)
+    (own / weights.CHECK_FILE).write_text(json.dumps(info), encoding="utf-8")
+    weights.check_at_load(own)
+    assert "shape_flow.safetensors" in hashed
+    _swap_in_place(own / FLOW_ST)
+    with pytest.raises(weights.WeightsNotTrusted, match="has changed"):
+        weights.check_at_load(own)
+
+
+def test_a_donor_swapped_between_the_check_and_the_link_is_rejected(tmp_path, link_on, monkeypatch):
+    """Same size, time put back, other bytes, in the gap between verify_donor and os.link: the link is hashed, found
+    wrong and removed; the copy that follows is checked too; the donor is refused and nothing is kept."""
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    real_link = os.link
+    swapped: list[str] = []
+
+    def swap_then_link(src, dst, *a, **k):
+        if not swapped and str(src).endswith("shape_flow.safetensors"):
+            swapped.append(str(src))
+            _swap_in_place(Path(src))
+        return real_link(src, dst, *a, **k)
+
+    monkeypatch.setattr(weights.os, "link", swap_then_link)
+    lines: list[str] = []
+    assert weights.reuse(own, [], [donor], lines.append) is None
+    assert swapped
+    assert not [p for p in own.rglob("*") if p.is_file() and p.name != weights.CHECK_FILE]  # no link, no part file
+    assert any("Not using" in line for line in lines)
+
+
+def test_a_bad_link_falls_back_to_a_checked_copy_when_the_donor_is_fine(tmp_path, link_on, monkeypatch):
+    """The link made holds wrong bytes (a stand-in for any swap seen only through the link): it is removed and the
+    donor's good bytes are copied, so the install still takes the donor up, with that file unlinked."""
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    real_link = os.link
+
+    def bad_link(src, dst, *a, **k):
+        if str(src).endswith("shape_flow.safetensors"):
+            Path(dst).write_bytes(b"X" * Path(src).stat().st_size)  # a different file with the wrong bytes
+            return None
+        return real_link(src, dst, *a, **k)
+
+    monkeypatch.setattr(weights.os, "link", bad_link)
+    assert weights.reuse(own, [], [donor]) is not None
+    assert (own / FLOW_ST).read_bytes() == (donor / FLOW_ST).read_bytes()
+    assert not os.path.samefile(own / FLOW_ST, donor / FLOW_ST)
+    assert os.path.samefile(own / RMBG_ST, donor / RMBG_ST)
+    linked = json.loads((own / weights.CHECK_FILE).read_text(encoding="utf-8"))["linked"]
+    assert FLOW_ST not in linked and RMBG_ST in linked
+    weights.check_at_load(own)
+
+
+def test_copy_mode_hashes_the_bytes_at_the_target_not_the_donor(tmp_path, monkeypatch):
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    real = weights.hash_file
+    seen: list[Path] = []
+
+    def hash_target(p, *a, **k):
+        p = Path(p)
+        if p.name.endswith(weights.PART):
+            seen.append(p)
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(weights, "hash_file", hash_target)
+    assert weights.reuse(own, [], [donor]) is not None
+    assert len(seen) == len(weights.entries()) and all(own in p.parents for p in seen)  # hashed where written
+
+
+def test_copy_mode_refuses_target_bytes_that_are_not_the_pinned_ones(tmp_path, monkeypatch):
+    """The donor is fine all through; the file written at the target is damaged: it must not be kept."""
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    real = weights.hash_file
+    done: list[Path] = []
+
+    def damage_then_hash(p, *a, **k):
+        p = Path(p)
+        if p.name == "model.safetensors" + weights.PART and not done:
+            done.append(p)
+            with open(p, "r+b") as f:
+                f.write(b"\xff")
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(weights, "hash_file", damage_then_hash)
+    assert weights.reuse(own, [], [donor]) is None
+    assert done
+    assert not [p for p in own.rglob("*") if p.is_file() and p.name != weights.CHECK_FILE]
 
 
 def test_check_at_load_passes_on_a_normal_download(tmp_path):
