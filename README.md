@@ -318,8 +318,8 @@ The script writes the tab's saved-model catalog and any needed file parts. The o
 | [three.js](https://threejs.org) | The 3D viewer | MIT | None |
 
 All of these allow local personal use. RMBG-2.0 (BRIA, CC BY-NC 4.0) is **non-commercial only**, and DINOv3 comes
-under Meta's own DINOv3 License; setup downloads both (pinned by SHA-256). This repository itself has no top-level
-LICENSE file yet: which licence E.Mesh's own code is offered under is the owner's choice.
+under Meta's own DINOv3 License; setup downloads both (pinned by SHA-256). The full list, with links and conditions,
+is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). E.Mesh's own licence is described under "Licence" below.
 
 **Not used:** Hunyuan3D 2.x/2.1 (Tencent). It is strong, but its licence does not apply in the EU, UK or South Korea,
 so it can't be used from Denmark.
@@ -327,6 +327,20 @@ so it can't be used from Denmark.
 **Why TRELLIS.2-4B:** it was the best-quality free, locally runnable picture-to-3D model at the time of building
 (December 2026). It makes real PBR materials (base colour, metallic, roughness), and its MIT licence has no regional
 limits. The Windows build's low-memory mode keeps one stage on the card at a time, so it fits an 8 GB card.
+
+## Licence
+
+E.Mesh's own code is licensed under the [MIT License](LICENSE) (Copyright (c) 2026 Chris Pearson (snoaper)).
+
+The parts that setup downloads keep their own licences. They are not covered by E.Mesh's licence, and this repository
+does not contain them. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists each one with its licence, link and
+conditions. CoACD's licence text is kept in `backend/emesh/codegen/LICENSE-COACD.txt` and three.js' in
+`web/dist/LICENSE-THREE.txt`.
+
+**Non-commercial for now.** Three downloaded parts do not allow commercial use: NVIDIA's nvdiffrast and nvdiffrec
+(NVIDIA Source Code License, research or evaluation only), BRIA's RMBG-2.0 (CC BY-NC 4.0), and the Meshy animation
+clips (the owner's own outputs only, not for redistribution). Until they are replaced, **E.Mesh as installed is for
+non-commercial use only**, whatever licence its own code has.
 
 ## No internet while generating
 
