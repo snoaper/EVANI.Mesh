@@ -177,7 +177,7 @@ def test_setup_stops_before_installing_anything(monkeypatch, tmp_path):
     local = tmp_path / "emesh.local.json"
     monkeypatch.setattr(config, "LOCAL_CONFIG", local)
     ran = []
-    for step in ("step_gpu", "step_trellis_code", "step_packages", "step_weights", "step_blender", "pip_install", "download"):
+    for step in ("step_gpu", "step_trellis_code", "step_packages", "step_weights", "step_blender", "pip_install", "fetch_checked"):
         monkeypatch.setattr(emesh_setup, step, lambda *a, _s=step, **k: ran.append(_s))
     monkeypatch.setattr(sys, "argv", ["setup.py", "--models-dir", str(tmp_path / "w")])
     with pytest.raises(SystemExit) as e:
