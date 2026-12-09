@@ -21,7 +21,7 @@ and a full install takes 25.7 GB.
 | Driver | NVIDIA driver with CUDA 12.8 support (version 570 or newer), on NVIDIA cards only | PyTorch 2.8 is built for CUDA 12.8. |
 | Memory | **32 GB** RAM or more | Low-memory mode keeps the 4-billion-parameter model in system memory (24.6 GB measured) and moves one stage at a time onto the card. |
 | Disk | about **35 GB** free for a new install | Weights 16.3 GB (18 GB asked), Python environment 8.4 GB plus TRELLIS code and Blender 1 GB (12 GB asked), 5 GB room for the models you make. Parts already installed don't count again. |
-| System | **Windows 11** 64-bit, `git`, and `uv` (or the Python 3.11 launcher) | The only system it was tested on. `uv` fetches Python 3.11 by itself. |
+| System | **Windows 11** 64-bit and `git` | The only system it was tested on. Setup fetches its own pinned `uv`, which brings Python 3.11. |
 | Internet | only for setup | |
 
 What each card size gets (the `tiers` in the spec; `backend/emesh/gpu.py` reads them):
@@ -57,15 +57,20 @@ emesh setup
 This one command:
 
 - checks this PC against `hardware_spec.json` first, and stops there (installing nothing) if it falls short
-- makes the Python 3.11 environment in `.venv`
+- gets the pinned uv (0.11.23, SHA-256 checked before it is unpacked) into `vendor/uv`, and makes the Python 3.11
+  environment in `.venv` with the Python that uv installs (a Python on PATH only if uv can't be downloaded)
 - checks the graphics card and writes the model choice to `emesh.local.json`
-- fetches the Windows build of TRELLIS.2 (pinned commit) into `vendor/trellis2`
-- installs PyTorch 2.8 (CUDA 12.8) and the pinned packages
-- downloads the weights into the weights folder
-- downloads portable Blender 4.5 LTS into `vendor/blender`
+- fetches the Windows build of TRELLIS.2 (pinned commit) into `vendor/trellis2`, and checks its wheels' SHA-256s
+- installs PyTorch 2.8 (CUDA 12.8) and the other packages from `setup/locks/*.lock` with `--require-hashes`: an exact
+  version and SHA-256 for every package
+- downloads the weights into the weights folder: TRELLIS.2 at a pinned Hugging Face commit, and the dinov3, RMBG-2.0
+  and RTMPose zips, each SHA-256 checked before it is unpacked
+- downloads portable Blender 4.5 LTS (SHA-256 checked) into `vendor/blender`
 - checks that everything loads
 
-Running it again only finishes what is missing.
+Running it again only finishes what is missing. A download that is not the pinned file is refused before it is opened,
+and setup stops with a plain message. What is pinned, and how to move a pin: `docs/server-control.md`, "Everything setup
+downloads is pinned and checked before use".
 Options: `--check` (hardware check and model choice only), `--skip-weights`, `--skip-blender`, `--models-dir D:\somewhere`.
 
 **Where the weights go.** By default they go in the `models/` folder inside this project, which git ignores.
@@ -312,7 +317,9 @@ The script writes the tab's saved-model catalog and any needed file parts. The o
 | [Blender 4.5 LTS](https://www.blender.org) | Rigging, skinning, animation, FBX; run headless as a separate program | GPL-3.0 | None for the files it makes. Shipping Blender itself means following the GPL. |
 | [three.js](https://threejs.org) | The 3D viewer | MIT | None |
 
-All of these allow local personal use.
+All of these allow local personal use. RMBG-2.0 (BRIA, CC BY-NC 4.0) is **non-commercial only**, and DINOv3 comes
+under Meta's own DINOv3 License; setup downloads both (pinned by SHA-256). This repository itself has no top-level
+LICENSE file yet: which licence E.Mesh's own code is offered under is the owner's choice.
 
 **Not used:** Hunyuan3D 2.x/2.1 (Tencent). It is strong, but its licence does not apply in the EU, UK or South Korea,
 so it can't be used from Denmark.

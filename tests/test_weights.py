@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from emesh import config, weights
+from emesh import config, pins, weights
 
 REPO = Path(__file__).resolve().parents[1]
 MODELS = {
@@ -21,9 +21,10 @@ MODELS = {
 }
 
 
-def make_weights(models: Path, skip: str | None = None) -> Path:
+def make_weights(models: Path, skip: str | None = None, revisions: dict | None = None) -> Path:
+    revs = revisions or pins.HF_REVISIONS
     hub = models / "hf" / "hub"
-    main = hub / "models--microsoft--TRELLIS.2-4B" / "snapshots" / "abc"
+    main = hub / "models--microsoft--TRELLIS.2-4B" / "snapshots" / revs["microsoft/TRELLIS.2-4B"]
     main.mkdir(parents=True)
     (main / "pipeline.json").write_text(json.dumps({"args": {"models": MODELS}}), encoding="utf-8")
     for name in ("ckpts/shape_flow",):
@@ -31,7 +32,7 @@ def make_weights(models: Path, skip: str | None = None) -> Path:
             if f"{name}{ext}" != skip:
                 (main / f"{name}{ext}").parent.mkdir(parents=True, exist_ok=True)
                 (main / f"{name}{ext}").write_text("x")
-    large = hub / "models--microsoft--TRELLIS-image-large" / "snapshots" / "def" / "ckpts"
+    large = hub / "models--microsoft--TRELLIS-image-large" / "snapshots" / revs["microsoft/TRELLIS-image-large"] / "ckpts"
     large.mkdir(parents=True)
     for ext in (".json", ".safetensors"):
         (large / f"ss_dec{ext}").write_text("x")
@@ -57,6 +58,13 @@ def test_complete_needs_every_file(tmp_path):
     assert weights.complete(make_weights(tmp_path / "a"))
     assert not weights.complete(make_weights(tmp_path / "b", skip="ckpts/shape_flow.safetensors"))
     assert not weights.complete(tmp_path / "none")
+
+
+def test_only_the_pinned_revisions_count(tmp_path):
+    """A set downloaded at another Hugging Face commit is not taken up: setup downloads the pinned one instead."""
+    other = {repo: "0" * 40 for repo in pins.HF_REVISIONS}
+    assert not weights.complete(make_weights(tmp_path / "old", revisions=other))
+    assert weights.find_donor(tmp_path / "mine", [], [tmp_path / "old"]) is None
     c = make_weights(tmp_path / "c")
     (c / "MODELS" / "dinov3" / "model.safetensors").unlink()
     assert not weights.complete(c)

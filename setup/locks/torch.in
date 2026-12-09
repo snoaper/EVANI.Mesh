@@ -1,0 +1,5 @@
+# PyTorch for CUDA 12.8 and xformers, from https://download.pytorch.org/whl/cu128 (installed with --no-deps).
+torch==2.8.0+cu128
+torchaudio==2.8.0+cu128
+torchvision==0.23.0+cu128
+xformers==0.0.32.post2

@@ -30,13 +30,12 @@ if __package__ in (None, ""):  # run as a file (emesh.cmd ctl): make "emesh" imp
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     __package__ = "emesh"
 
-from emesh import config  # noqa: E402
+from emesh import config, pins  # noqa: E402
 
 REPO = config.REPO
 VENV_PY = REPO / ".venv" / "Scripts" / "python.exe"
 START_TIMEOUT = 300          # seconds a starting server may take before it counts as stuck
 STOP_WAIT = 6.0              # seconds stop waits for the processes to go and the port to come free
-UV_URL = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip"
 ENGINES = ("trellis2", "mock")
 WIN = os.name == "nt"
 NO_WINDOW = 0x08000000
@@ -480,31 +479,46 @@ def install(port: int | None = None, worker: list[str] | None = None) -> dict:
 
 
 def _find_python311() -> list[str] | None:
+    """A Python 3.11 on PATH: only when E.Mesh's pinned uv can't be had (uv's own Python is preferred)."""
     if sys.version_info[:2] == (3, 11):
         return [sys.executable]
-    for cmd in (["py", "-3.11"], [str(REPO / "vendor" / "uv" / "uv.exe"), "run", "--python", "3.11", "python"]):
-        try:
-            r = subprocess.run(cmd + ["-c", "import sys; print(sys.executable)"], capture_output=True, text=True,
-                               timeout=120, creationflags=NO_WINDOW if WIN else 0)
-            if r.returncode == 0 and r.stdout.strip():
-                return [r.stdout.strip().splitlines()[-1]]
-        except (OSError, subprocess.SubprocessError):
-            continue
+    try:
+        r = subprocess.run(["py", "-3.11", "-c", "import sys; print(sys.executable)"], capture_output=True, text=True,
+                           timeout=120, creationflags=NO_WINDOW if WIN else 0)
+        if r.returncode == 0 and r.stdout.strip():
+            return [r.stdout.strip().splitlines()[-1]]
+    except (OSError, subprocess.SubprocessError):
+        pass
     return None
 
 
-def _get_uv() -> Path:
-    uv = REPO / "vendor" / "uv" / "uv.exe"
-    if not uv.exists():
-        uv.parent.mkdir(parents=True, exist_ok=True)
-        zpath = uv.parent / "uv.zip"
-        urllib.request.urlretrieve(UV_URL, zpath)
+def _get_uv(dest: Path | None = None, url: str = pins.UV_URL, zip_sha256: str = pins.UV_ZIP_SHA256,
+            exe_sha256: str = pins.UV_EXE_SHA256) -> Path:
+    """The pinned uv in vendor/uv. A uv.exe already there is used only when its SHA-256 is the pinned one; otherwise the
+    pinned release zip is downloaded into a new, empty folder, its SHA-256 checked before it is opened (a mismatch raises
+    pins.HashMismatch and nothing is unpacked), and its uv.exe checked again before it is copied into place."""
+    folder = dest or (REPO / "vendor" / "uv")
+    uv = folder / "uv.exe"
+    if uv.is_file() and pins.sha256_file(uv) == exe_sha256:
+        return uv
+    import shutil
+    import tempfile
+    work = Path(tempfile.mkdtemp(prefix="emesh-uv-"))
+    try:
+        zpath = pins.fetch(url, work / "download" / "uv.zip", zip_sha256, say=lambda s: print(s, flush=True))
+        unpacked = work / "unpacked"
         with zipfile.ZipFile(zpath) as z:
-            for name in z.namelist():
-                if name.endswith((".exe",)):
-                    (uv.parent / Path(name).name).write_bytes(z.read(name))
-        _unlink(zpath)
-    return uv
+            z.extractall(unpacked)
+        found = next(iter(sorted(unpacked.rglob("uv.exe"))), None)
+        if found is None:
+            raise pins.HashMismatch("The uv download held no uv.exe; nothing from it was run.")
+        pins.check_file(found, exe_sha256, "The uv.exe in the uv download")
+        folder.mkdir(parents=True, exist_ok=True)
+        for exe in found.parent.glob("*.exe"):
+            shutil.copyfile(exe, folder / exe.name)
+        return uv
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _install_worker() -> int:
@@ -532,15 +546,25 @@ def _install_worker() -> int:
         if not verdict.ok:
             return finish("cant-run", verdict.message(), 3)
         step(2)
+        # Python 3.11 from E.Mesh's pinned uv (checked before use); a Python on PATH only when uv can't be downloaded.
+        uv: Path | None = None
+        try:
+            uv = _get_uv()
+        except OSError as e:
+            print(f"[install] uv could not be downloaded ({e}); trying a Python 3.11 on this PC.", flush=True)
         if not VENV_PY.exists():
-            py = _find_python311()
-            if py:
-                subprocess.run(py + ["-m", "venv", str(REPO / ".venv")], check=True, creationflags=NO_WINDOW if WIN else 0)
-            else:
-                uv = _get_uv()
-                subprocess.run([str(uv), "venv", "--python", "3.11", str(REPO / ".venv")], check=True,
+            if uv:
+                subprocess.run([str(uv), "venv", "--python", "3.11", "--managed-python", str(REPO / ".venv")], check=True,
                                creationflags=NO_WINDOW if WIN else 0)
+            else:
+                py = _find_python311()
+                if not py:
+                    return finish("install-failed", "E.Mesh could not get Python 3.11. Check the internet connection "
+                                  "and try again.", 1)
+                subprocess.run(py + ["-m", "venv", str(REPO / ".venv")], check=True, creationflags=NO_WINDOW if WIN else 0)
         env = os.environ.copy()
+        if uv:
+            env["EMESH_UV"] = str(uv)
         env.update(PYTHONPATH=str(REPO / "backend"), PYTHONUTF8="1", PYTHONUNBUFFERED="1")
         proc = subprocess.Popen([str(VENV_PY), "-u", str(REPO / "setup" / "setup.py")], cwd=str(REPO), env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",

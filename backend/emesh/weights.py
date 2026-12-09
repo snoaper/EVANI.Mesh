@@ -14,16 +14,18 @@ import re
 import os
 from pathlib import Path
 
+from emesh import pins
+
 TRELLIS2_HF_REPO = "microsoft/TRELLIS.2-4B"
 EXTRA = ("dinov3", "RMBG-2.0")
 
 
 def _snapshots(hub: Path, repo: str) -> list[Path]:
-    root = hub / ("models--" + repo.replace("/", "--")) / "snapshots"
-    try:
-        return [p for p in root.iterdir() if p.is_dir()]
-    except OSError:
-        return []
+    """The cached snapshot of repo at its pinned commit (pins.HF_REVISIONS): a set downloaded at another commit, or a
+    repo with no pin, does not count, so a new install never takes up weights other than the pinned ones."""
+    rev = pins.HF_REVISIONS.get(repo)
+    snap = hub / ("models--" + repo.replace("/", "--")) / "snapshots" / rev if rev else None
+    return [snap] if snap and snap.is_dir() else []
 
 
 def _has(hub: Path, repo: str, name: str) -> bool:

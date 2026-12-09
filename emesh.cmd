@@ -29,26 +29,28 @@ exit /b 2
 
 :ctl
 rem Evani.App's E.Mesh tab: status, start, stop, install (backend\emesh\launcher.py). Prints one JSON line.
-rem Any Python runs the launcher (it uses the standard library only); setup's own Python 3.11 comes later.
+rem The launcher uses the standard library only, so any Python runs it. In order: the .venv's own Python, the Python 3.11
+rem that E.Mesh's pinned uv installed, and only then a Python on PATH (never for install: that gets the pinned uv).
 set "EMESH_ROOT=%ROOT%"
 set "CTLPY="
 if exist "%PY%" set "CTLPY="%PY%""
-if not defined CTLPY (
+if not defined CTLPY if exist "%ROOT%vendor\uv\uv.exe" (
+  call :uvready check >nul 2>nul
+  if not errorlevel 1 for /f "delims=" %%P in ('"%ROOT%vendor\uv\uv.exe" python find 3.11 --managed-python 2^>nul') do set "CTLPY="%%P""
+)
+if not defined CTLPY if /I "%SUB%"=="install" (
+  rem No Python 3.11 from uv yet: fetch the pinned uv (SHA-256 checked before it is unpacked) and let it bring Python 3.11.
+  call :uvready >nul 2>nul
+  if not errorlevel 1 "%ROOT%vendor\uv\uv.exe" python install 3.11 >nul 2>nul
+  if not errorlevel 1 for /f "delims=" %%P in ('"%ROOT%vendor\uv\uv.exe" python find 3.11 --managed-python 2^>nul') do set "CTLPY="%%P""
+)
+if not defined CTLPY if /I not "%SUB%"=="install" (
   py -3 -c "import sys" >nul 2>nul
   if not errorlevel 1 set "CTLPY=py -3"
 )
-if not defined CTLPY (
+if not defined CTLPY if /I not "%SUB%"=="install" (
   python -c "import sys" >nul 2>nul
   if not errorlevel 1 set "CTLPY=python"
-)
-if not defined CTLPY if exist "%ROOT%vendor\uv\uv.exe" (
-  for /f "delims=" %%P in ('"%ROOT%vendor\uv\uv.exe" python find 3.11 2^>nul') do set "CTLPY="%%P""
-)
-if not defined CTLPY if /I "%SUB%"=="install" (
-  rem No Python on this PC: fetch uv (a single program, MIT/Apache) and let it bring Python 3.11.
-  if not exist "%ROOT%vendor\uv\uv.exe" powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "$ErrorActionPreference='Stop'; $d=Join-Path $env:EMESH_ROOT 'vendor\uv'; New-Item -ItemType Directory -Force $d | Out-Null; $z=Join-Path $d 'uv.zip'; Invoke-WebRequest -UseBasicParsing 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile $z; Expand-Archive -Force $z $d; Remove-Item $z" >nul 2>nul
-  if exist "%ROOT%vendor\uv\uv.exe" "%ROOT%vendor\uv\uv.exe" python install 3.11 >nul 2>nul
-  if exist "%ROOT%vendor\uv\uv.exe" for /f "delims=" %%P in ('"%ROOT%vendor\uv\uv.exe" python find 3.11 2^>nul') do set "CTLPY="%%P""
 )
 if not defined CTLPY (
   if /I "%SUB%"=="install" (
@@ -61,12 +63,34 @@ if not defined CTLPY (
 %CTLPY% "%ROOT%backend\emesh\launcher.py" %ARGS%
 exit /b %ERRORLEVEL%
 
+:uvready
+rem The pinned uv in vendor\uv (setup\get-uv.ps1 checks uv.exe's SHA-256; without "check" it downloads the pinned zip,
+rem checks its SHA-256 before unpacking and refuses a mismatch). errorlevel 0 = the pinned uv.exe is in place.
+set "EMESH_GETUV=%ROOT%setup\get-uv.ps1"
+set "EMESH_ROOT=%ROOT%"
+set "GETUV_ARGS="
+if /I "%~1"=="check" set "GETUV_ARGS=-CheckOnly"
+powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "& ([scriptblock]::Create([IO.File]::ReadAllText($env:EMESH_GETUV))) %GETUV_ARGS%"
+exit /b %ERRORLEVEL%
+
 :setup
-rem Hardware first (hardware_spec.json): on a PC that can't run E.Mesh, nothing is installed or downloaded.
+rem Hardware first (hardware_spec.json): on a PC that can't run E.Mesh, no packages or weights are downloaded.
 rem setup\hwcheck.py finds the graphics card itself (nvidia-smi on PATH or in NVIDIA's folders, then Windows'
 rem registry, then WMI): nvidia-smi missing from PATH is no reason to stop here.
+rem Python: the .venv's own, else the Python 3.11 that E.Mesh's pinned uv installs (uv's own Python is preferred over
+rem one on PATH; a Python on PATH is used only when uv can't be had).
+set "EMESH_ROOT=%ROOT%"
 set "CHECKPY="
+set "UVOK="
 if exist "%PY%" set "CHECKPY="%PY%""
+if not defined CHECKPY (
+  call :uvready
+  if not errorlevel 1 set "UVOK=1"
+)
+if defined UVOK if not defined CHECKPY (
+  "%ROOT%vendor\uv\uv.exe" python install 3.11
+  for /f "delims=" %%P in ('"%ROOT%vendor\uv\uv.exe" python find 3.11 --managed-python 2^>nul') do set "CHECKPY="%%P""
+)
 if not defined CHECKPY (
   where py >nul 2>nul
   if not errorlevel 1 set "CHECKPY=py -3"
@@ -76,20 +100,24 @@ if not defined CHECKPY (
   if not errorlevel 1 set "CHECKPY=python"
 )
 if not defined CHECKPY (
-  echo E.Mesh setup needs Python 3.11 ^(python.org^). Install it, then run "emesh setup" again.
+  echo E.Mesh setup could not get Python 3.11. Check the internet connection and run "emesh setup" again.
   echo It first checks this PC: a graphics card with 8 GB or more, 32 GB of memory, Windows 11 and about 35 GB free.
   exit /b 1
 )
 %CHECKPY% "%ROOT%setup\hwcheck.py" %ARGS%
 if errorlevel 1 exit /b %ERRORLEVEL%
 if not exist "%PY%" (
-  where uv >nul 2>nul
-  if errorlevel 1 (
-    py -3.11 -m venv "%ROOT%.venv" || exit /b 1
+  if defined UVOK (
+    "%ROOT%vendor\uv\uv.exe" venv --python 3.11 --managed-python "%ROOT%.venv" || exit /b 1
   ) else (
-    uv venv --python 3.11 "%ROOT%.venv" || exit /b 1
+    py -3.11 -m venv "%ROOT%.venv" || exit /b 1
   )
 )
+if exist "%ROOT%vendor\uv\uv.exe" if not defined UVOK (
+  call :uvready check >nul 2>nul
+  if not errorlevel 1 set "UVOK=1"
+)
+if defined UVOK set "EMESH_UV=%ROOT%vendor\uv\uv.exe"
 "%PY%" "%ROOT%setup\setup.py" %ARGS%
 exit /b %ERRORLEVEL%
 

@@ -107,6 +107,59 @@ in its own `%LOCALAPPDATA%\E.Mesh`, which was empty; with no way to get E.Mesh's
   `backend/emesh/weights.py`) looks for another E.Mesh with a complete set in `EMESH_PROJECT_ROOTS` (or
   `EMESH_REUSE_MODELS_FROM`) and uses that folder as its `models_dir` (`models_shared: true` in emesh.local.json). A shared
   folder is never downloaded into or changed; if it stops being complete, this install goes back to its own folder.
+  Only a set at the pinned Hugging Face commits (below) counts as complete.
+
+## Everything setup downloads is pinned and checked before use (security review R1, 9 Dec 2026)
+
+Evani.App's security review (finding R1) found that setup downloaded and ran files nobody checked. Now every download
+has one exact address (or mirrors of the same file) and a SHA-256, checked **before** the file is unpacked, installed or
+run. A file that doesn't match is deleted unopened and setup stops with a plain "Refused ..." message; nothing from it is
+used. The values live in `backend/emesh/pins.py` (standard library only), except where noted.
+
+| What | Pinned to | Checked by |
+|---|---|---|
+| uv (makes the .venv, brings Python 3.11) | release 0.11.23, `uv-x86_64-pc-windows-msvc.zip` SHA-256 `02ad29f0…` and its `uv.exe` SHA-256 `2a406d26…` | `setup/get-uv.ps1` (emesh.cmd, `Get-FileHash`) and `launcher._get_uv` (Python); a `vendor\uv\uv.exe` with another hash is never run but replaced |
+| dinov3.zip, RMBG-2.0.zip | one SHA-256 each, the same for the GitHub and SourceForge copies (checked on both) | `setup.py` `step_extra_models` |
+| RTMPose-m zip | SHA-256 `f7fbb6c5…` | `setup.py` `step_pose_model` |
+| Portable Blender 4.5.17 zip | SHA-256 `282b9bfc…` (blender.org's own `.sha256`) | `setup.py` `step_blender` (a zip left by an older run is used only if it matches) |
+| TRELLIS.2-4B and TRELLIS-image-large weights | Hugging Face commits `af44b45f…` and `25e0d31f…` (`pins.HF_REVISIONS`) | `setup.py` `HF_SCRIPT` downloads with `revision=`, refuses any repo without a pin and sets the cache's `refs/main` to the pin, so the server (offline, by "main") loads exactly those files |
+| Python packages | `setup/locks/torch.lock` (torch 2.8.0+cu128, torchvision, torchaudio, xformers, from the PyTorch cu128 index) and `setup/locks/requirements.lock` (the 93 other packages, from PyPI), every one with its SHA-256s | `uv pip install --require-hashes --no-deps -r <lock>` |
+| The TRELLIS.2 build's own wheels | SHA-256 of each file in `vendor/trellis2/whl` (`pins.TRELLIS2_WHEELS`) | `setup.py` `trellis_wheels`, before any is installed |
+| TRELLIS.2 code | git commit `e7252619…` (`config.TRELLIS2_COMMIT`, unchanged) | git |
+
+**Python.** E.Mesh's own pinned uv is preferred everywhere: `emesh ctl` uses the `.venv`, then the Python 3.11 that uv
+installed (`uv python find 3.11 --managed-python`), and a Python on PATH (`py -3`, `python`) only for status, start and
+stop when neither exists; `ctl install` always gets the pinned uv. `emesh setup` and the launcher's install make the
+`.venv` with `uv venv --python 3.11 --managed-python` and pass the checked uv to setup.py as `EMESH_UV`; a Python 3.11 on
+PATH is used only when uv can't be downloaded at all.
+
+### Moving a pin
+
+1. Download the new file fresh into its own new, empty folder (never run anything from it), hash it
+   (`certutil -hashfile <file> SHA256` or `Get-FileHash`) and compare with the publisher's own hash where there is one
+   (uv's `.sha256` on its release page, blender.org's `.sha256`). For the model zips, download both mirrors and check they
+   give the same hash.
+2. Put the address and hash in `backend/emesh/pins.py`. For uv also change the three defaults at the top of
+   `setup/get-uv.ps1` (the zip's hash and the hash of the `uv.exe` inside it); `tests/test_pins.py` fails until they agree.
+3. Weights: set the new commit in `pins.HF_REVISIONS` (the snapshot folder name under
+   `models/hf/hub/models--<org>--<repo>/snapshots/`, or the commit on the model's Hugging Face page). Installs at the old
+   commit then download the new one and stop sharing an old set.
+4. Python packages: edit the exact version in `setup/locks/requirements.in` or `setup/locks/torch.in`, then make the
+   locks again with uv:
+   ```bat
+   uv pip compile setup\locks\requirements.in -o setup\locks\requirements.lock --generate-hashes --no-deps --python-version 3.11 --python-platform x86_64-pc-windows-msvc --index-url https://pypi.org/simple --no-header
+   uv pip compile setup\locks\torch.in -o setup\locks\torch.lock --generate-hashes --no-deps --python-version 3.11 --python-platform x86_64-pc-windows-msvc --index-url https://download.pytorch.org/whl/cu128 --no-header
+   ```
+   `--no-deps` keeps each lock to exactly the listed set: the `.in` files are the complete list of what works together
+   (add a new dependency there by hand). Install into a clean `.venv`, run `uv pip check`, the tests and one model.
+5. A new TRELLIS.2 commit: also re-hash its `whl` folder into `pins.TRELLIS2_WHEELS` and compare its
+   `requirements-lock.txt` with `requirements.in` (`tests/test_pins.py` checks every version there is in the lock).
+
+**Licences of what setup downloads.** RMBG-2.0 is BRIA's, under CC BY-NC 4.0: **non-commercial use only**. DINOv3 is
+Meta's, under its own DINOv3 License. nvdiffrast / nvdiffrec inside the TRELLIS.2 build are NVIDIA's non-commercial licence.
+E.Mesh's own repository has no top-level LICENSE file: choosing one is the owner's decision (README, "Models used and
+their licences").
+
 
 ## Tests
 
@@ -125,6 +178,11 @@ in its own `%LOCALAPPDATA%\E.Mesh`, which was empty; with no way to get E.Mesh's
 - `node tests/server_control_ui.mjs [--shots]`: the tab page end to end in a hidden, muted Chrome, at 1280, 700, 2560, 428 and 360 px (the narrow tab's card sits right under the top bar).
 - `node tests/fetch_bootstrap.mjs [--online]`: getting E.Mesh's files (tools/emesh-fetch.mjs) into throwaway folders: a
   shallow clone, a zip like GitHub's, no address, a bad address, offline, private or gone, a folder with other files.
-- `tests/test_weights.py`: a new install takes up another E.Mesh's complete weights and never writes into them.
+- `tests/test_weights.py`: a new install takes up another E.Mesh's complete weights (at the pinned commits only) and never
+  writes into them.
+- `tests/test_pins.py`: every download refused on a wrong SHA-256 before it is opened (uv through `get-uv.ps1` and the
+  launcher, the model zips on both mirrors, RTMPose, Blender, a changed TRELLIS.2 wheel), served from a local test server;
+  both lock files have an exact version and hashes for every package, match their `.in` files and keep every version of
+  the TRELLIS.2 build; packages install only with `--require-hashes`; weights are fetched at the pinned commits.
 - `EMESH_UI_TEST_PORT=8963 node tests/server_control_ui.mjs`: the page test on another pair of ports, so two copies running
   at once never stop each other's server.
