@@ -61,10 +61,12 @@ This one command:
   environment in `.venv` with the Python that uv installs (a Python on PATH only if uv can't be downloaded)
 - checks the graphics card and writes the model choice to `emesh.local.json`
 - fetches the Windows build of TRELLIS.2 (pinned commit) into `vendor/trellis2`, and checks its wheels' SHA-256s
-- installs PyTorch 2.8 (CUDA 12.8) and the other packages from `setup/locks/*.lock` with `--require-hashes`: an exact
-  version and SHA-256 for every package
+- installs PyTorch 2.8 (CUDA 12.8) and the other packages from `setup/locks/*.lock` with `--require-hashes` and
+  `--only-binary :all:`: an exact version and SHA-256 for every package, ready-made wheels only (nothing is built from
+  source; a package with no wheel stops setup with a plain message)
 - downloads the weights into the weights folder: TRELLIS.2 at a pinned Hugging Face commit, and the dinov3, RMBG-2.0
-  and RTMPose zips, each SHA-256 checked before it is unpacked
+  and RTMPose zips, each SHA-256 checked before it is unpacked; then every weights and model file is checked against
+  its SHA-256 in `backend/emesh/weights_manifest.json` before first use (a wrong one is deleted and refused)
 - downloads portable Blender 4.5 LTS (SHA-256 checked) into `vendor/blender`
 - checks that everything loads
 

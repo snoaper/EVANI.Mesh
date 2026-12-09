@@ -14,9 +14,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -30,9 +32,9 @@ CANT_RUN = 3  # exit code when the PC falls short of hardware_spec.json (nothing
 
 TORCH_INDEX = "https://download.pytorch.org/whl/cu128"
 PYPI_INDEX = "https://pypi.org/simple"
-# Every Python package at an exact version with its SHA-256s, installed with --require-hashes (a file whose hash is not
-# listed is refused before it is installed). torch.lock: PyTorch 2.8.0 for CUDA 12.8 and xformers from TORCH_INDEX;
-# requirements.lock: the TRELLIS.2 build's own pinned list plus what E.Mesh adds (pytest, onnxruntime), from PyPI.
+# Every Python package at an exact version with its SHA-256s, installed with --require-hashes and --only-binary :all:
+# (SAFE_INSTALL: a file whose hash is not listed is refused before it is installed, and nothing is built from source).
+# torch.lock: PyTorch 2.8.0 for CUDA 12.8 and xformers from TORCH_INDEX; requirements.lock: the TRELLIS.2 build's own pinned list plus what E.Mesh adds (pytest, onnxruntime), from PyPI.
 LOCKS = REPO / "setup" / "locks"
 TORCH_LOCK = LOCKS / "torch.lock"
 PACKAGES_LOCK = LOCKS / "requirements.lock"
@@ -80,18 +82,81 @@ def find_uv() -> str | None:
     return shutil.which("uv")
 
 
-def pip_install(args: list[str]) -> None:
+# Every package install carries these, whatever it installs (pip_install adds them itself; callers can't leave them out):
+# --require-hashes: a file whose SHA-256 the requirements file doesn't list is refused before it is installed.
+# --only-binary :all: ready-made wheels only. Nothing is ever built from source: a source build downloads and runs build
+#   tools (setuptools, meson, maturin...) that nothing checks. A package with no wheel for this PC fails the install.
+# --no-deps: each requirements file is complete by itself.
+SAFE_INSTALL = ("--require-hashes", "--only-binary", ":all:", "--no-deps")
+TARGET_PYTHON = sys.executable  # the Python the packages go into (this .venv's own; the tests point it elsewhere)
+# uv's and pip's words when a pinned package has no ready-made file it may use.
+NO_WHEEL_SIGNS = ("has no usable wheels", "no matching distribution found", "could not find a version that satisfies")
+
+
+class NoWheel(SystemExit):
+    """A package has no ready-made file (wheel) for this PC at its pinned version; nothing was built."""
+
+
+def install_command(args: list[str]) -> list[str]:
+    """The full command for one install of a requirements file (args: -r <file> and where the files come from)."""
     uv = find_uv()
-    if uv:
-        run([uv, "pip", "install", "--python", sys.executable, *args])
-    else:
-        run([sys.executable, "-m", "pip", "install", "--retries", "10", "--timeout", "60", *args])
+    base = ([uv, "pip", "install", "--python", TARGET_PYTHON] if uv else
+            [TARGET_PYTHON, "-m", "pip", "install", "--retries", "10", "--timeout", "60"])
+    return [*base, *SAFE_INSTALL, *args]
+
+
+def no_wheel_message(output: str) -> str | None:
+    """A plain message when the installer's output says a package had no wheel it may use, else None."""
+    low = output.lower()
+    if not any(s in low for s in NO_WHEEL_SIGNS):
+        return None
+    m = (re.search(r"because (\S+?)==(\S+) has no usable wheels", output, re.IGNORECASE)
+         or re.search(r"no matching distribution found for (\S+?)==(\S+)", output, re.IGNORECASE))
+    which = f"{m.group(1)} {m.group(2)}" if m else "a pinned package"
+    return (f"[setup] Refused: {which} has no ready-made file (wheel) for this PC, and E.Mesh never builds a package "
+            "from source (a build would run download tools nothing checks). Nothing was built, and that package was "
+            "not installed. Check the internet connection and run setup again; if it says this again, E.Mesh needs an "
+            "update for this PC.")
+
+
+def pip_install(args: list[str]) -> None:
+    """Installs a requirements file (args must hold -r <file>), always hashed and binary-only (SAFE_INSTALL). The
+    output is shown as it comes; a missing wheel stops setup at once with a plain message (it is not tried again)."""
+    if "-r" not in args:
+        raise ValueError("pip_install installs requirements files only (each file listed with its hash)")
+    cmd = install_command(args)
+    say("$ " + " ".join(str(c) for c in cmd))
+    for attempt in range(3):
+        proc = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+        tail: list[str] = []
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+            tail = (tail + [line])[-400:]
+        if proc.wait() == 0:
+            return
+        refused = no_wheel_message("".join(tail))
+        if refused:
+            raise NoWheel(refused)
+        say(f"failed (attempt {attempt + 1}/3), exit code {proc.returncode}")
+        time.sleep(5)
+    raise SystemExit(f"[setup] Step failed: {' '.join(str(c) for c in cmd)}")
 
 
 def install_lock(lock: Path, index: str) -> None:
-    """Installs every package of a hashed lock file, refusing any file whose SHA-256 the lock does not list.
-    --no-deps: each lock is complete by itself (torch.lock first; requirements.lock holds everything else)."""
-    pip_install(["--require-hashes", "--no-deps", "-r", str(lock), "--index-url", index])
+    """Installs every package of a hashed lock file from index (torch.lock first; requirements.lock holds the rest)."""
+    pip_install(["-r", str(lock), "--index-url", index])
+
+
+def install_wheels(wheels: dict[Path, str], reinstall: bool = True) -> None:
+    """Installs local wheel files (path -> the pinned SHA-256), under the same flags as everything else: a temporary
+    requirements file names each as `name @ file:///...` with its hash, and no index is asked (--no-index)."""
+    with tempfile.TemporaryDirectory(prefix="emesh-wheels-") as tmp:
+        req = Path(tmp) / "wheels.txt"
+        req.write_text("".join(f"{p.name.split('-')[0].replace('_', '-')} @ {p.resolve().as_uri()} "
+                               f"--hash=sha256:{sha}\n" for p, sha in wheels.items()), encoding="utf-8")
+        again = (["--reinstall"] if find_uv() else ["--force-reinstall"]) if reinstall else []
+        pip_install([*again, "--no-index", "-r", str(req)])
 
 
 def installed(package: str) -> str | None:
@@ -138,11 +203,14 @@ def step_packages(settings: config.Settings, choice: gpu.EngineChoice) -> None:
     install_lock(TORCH_LOCK, TORCH_INDEX)
     say("Installing the pinned packages, each file checked against its hash...")
     install_lock(PACKAGES_LOCK, PYPI_INDEX)
+    todo = {}
     for whl in trellis_wheels(settings):
         name = whl.name.split("-")[0].replace("_", "-")
         if installed(name) and installed(name) in whl.name:
             continue
-        pip_install(["--reinstall", "--no-deps", str(whl)] if find_uv() else ["--force-reinstall", "--no-deps", str(whl)])
+        todo[whl] = pins.TRELLIS2_WHEELS[whl.name]
+    if todo:
+        install_wheels(todo)
 
 
 def trellis_wheels(settings: config.Settings) -> list[Path]:
@@ -181,7 +249,7 @@ def step_extra_models(settings: config.Settings) -> None:
     root = settings.extra_models_dir
     root.mkdir(parents=True, exist_ok=True)
     for name, pin in EXTRA_MODELS.items():
-        if (root / name / "model.safetensors").exists():
+        if weights.zip_complete(settings.models_dir, name):
             say(f"{name} already downloaded.")
             continue
         zip_path = fetch_checked(pin["urls"], root / f"{name}.zip", pin["sha256"], f"{name}.zip")
@@ -195,18 +263,24 @@ def step_extra_models(settings: config.Settings) -> None:
 # (pins.HF_REVISIONS, passed as JSON); a repo with no pin is never downloaded from. Then each repo's "main" in the local
 # cache is set to that commit, so the server (which loads offline, by "main") uses exactly the pinned files.
 HF_SCRIPT = r"""
-import json, sys
+import hashlib, json, os, sys
 from pathlib import Path
 from huggingface_hub import constants, hf_hub_download
 from huggingface_hub.utils import EntryNotFoundError
-main, revisions = sys.argv[1], json.loads(sys.argv[2])
+main, revisions, pipeline_sha = sys.argv[1], json.loads(sys.argv[2]), sys.argv[3]
 used = set()
 def get(repo, name):
     if repo not in revisions:
         raise SystemExit(f"refused: {repo} has no pinned revision")
     used.add(repo)
     return hf_hub_download(repo, name, revision=revisions[repo])
-cfg = json.load(open(get(main, "pipeline.json")))
+pipeline = get(main, "pipeline.json")
+with open(pipeline, "rb") as f:
+    got = hashlib.sha256(f.read()).hexdigest()
+if got != pipeline_sha:  # read next, so checked first (everything else is checked once all is downloaded)
+    os.remove(pipeline)
+    raise SystemExit(f"Refused {main}/pipeline.json: it is not the pinned file (SHA-256 {got[:12]}...); it has been deleted.")
+cfg = json.load(open(pipeline))
 for key, path in cfg["args"]["models"].items():
     for full in (f"{main}/{path}", path):
         parts = full.split("/")
@@ -232,10 +306,23 @@ for repo in sorted(used):
 def step_weights(settings: config.Settings) -> None:
     settings.hf_home.mkdir(parents=True, exist_ok=True)
     say(f"Downloading TRELLIS.2-4B weights into {settings.models_dir} (about 14 GB on first run)...")
-    run([sys.executable, "-c", HF_SCRIPT, config.TRELLIS2_HF_REPO, json.dumps(pins.HF_REVISIONS)],
+    pipeline_sha = weights.manifest()["hf"][config.TRELLIS2_HF_REPO]["files"]["pipeline.json"]["sha256"]
+    run([sys.executable, "-c", HF_SCRIPT, config.TRELLIS2_HF_REPO, json.dumps(pins.HF_REVISIONS), pipeline_sha],
         env={"HF_HOME": str(settings.hf_home), "HF_HUB_DISABLE_SYMLINKS_WARNING": "1", "HF_HUB_DISABLE_TELEMETRY": "1"})
     step_extra_models(settings)
     step_pose_model(settings)
+    check_weights(settings)
+
+
+def check_weights(settings: config.Settings) -> None:
+    """Every weights and model file just downloaded (and the ones already there) is checked against its SHA-256 in
+    weights_manifest.json before anything uses it. A mismatch deletes that file and stops setup with "Refused"."""
+    say("Checking every model file against its pinned SHA-256...")
+    try:
+        n = weights.check_downloaded(settings.models_dir, say)
+    except weights.WeightsRefused as e:
+        raise SystemExit(f"[setup] {e}") from None
+    say(f"All {len(weights.entries())} model files are the pinned ones ({n} hashed now, the rest already checked).")
 
 
 def reuse_weights(settings: config.Settings) -> bool:
@@ -265,7 +352,7 @@ def reuse_weights(settings: config.Settings) -> bool:
 
 def step_pose_model(settings: config.Settings) -> None:
     dest = settings.models_dir / "rtmpose"
-    if list(dest.glob("**/end2end.onnx")):
+    if weights.zip_complete(settings.models_dir, "rtmpose"):
         say("RTMPose already downloaded.")
         return
     dest.mkdir(parents=True, exist_ok=True)

@@ -166,10 +166,24 @@ used. The values live in `backend/emesh/pins.py` (standard library only), except
 | dinov3.zip, RMBG-2.0.zip | one SHA-256 each, the same for the GitHub and SourceForge copies (checked on both) | `setup.py` `step_extra_models` |
 | RTMPose-m zip | SHA-256 `f7fbb6c5…` | `setup.py` `step_pose_model` |
 | Portable Blender 4.5.17 zip | SHA-256 `282b9bfc…` (blender.org's own `.sha256`) | `setup.py` `step_blender` (a zip left by an older run is used only if it matches) |
-| TRELLIS.2-4B and TRELLIS-image-large weights | Hugging Face commits `af44b45f…` and `25e0d31f…` (`pins.HF_REVISIONS`) | `setup.py` `HF_SCRIPT` downloads with `revision=`, refuses any repo without a pin and sets the cache's `refs/main` to the pin, so the server (offline, by "main") loads exactly those files |
-| Python packages | `setup/locks/torch.lock` (torch 2.8.0+cu128, torchvision, torchaudio, xformers, from the PyTorch cu128 index) and `setup/locks/requirements.lock` (the 93 other packages, from PyPI), every one with its SHA-256s | `uv pip install --require-hashes --no-deps -r <lock>` |
-| The TRELLIS.2 build's own wheels | SHA-256 of each file in `vendor/trellis2/whl` (`pins.TRELLIS2_WHEELS`) | `setup.py` `trellis_wheels`, before any is installed |
+| TRELLIS.2-4B and TRELLIS-image-large weights | Hugging Face commits `af44b45f…` and `25e0d31f…` (`pins.HF_REVISIONS`), and the SHA-256 of every file in `backend/emesh/weights_manifest.json` | `setup.py` `HF_SCRIPT` downloads with `revision=`, refuses any repo without a pin, checks `pipeline.json`'s hash before reading it and sets the cache's `refs/main` to the pin, so the server (offline, by "main") loads exactly those files; then `check_weights` (below) |
+| Every weights and model file once it is in place (the 39 files of the manifest: Hugging Face files and what the three model zips held) | `backend/emesh/weights_manifest.json` (size and SHA-256 each) | `setup.py` `check_weights` → `weights.check_downloaded`, right after the downloads and before anything uses them: a wrong or missing file stops setup; a wrong one is deleted first ("Refused …: it is not the pinned file … It has been deleted"), so the next setup downloads it again |
+| Python packages | `setup/locks/torch.lock` (torch 2.8.0+cu128, torchvision, torchaudio, xformers, from the PyTorch cu128 index) and `setup/locks/requirements.lock` (the 93 other packages, from PyPI), every one with its SHA-256s | `uv pip install --require-hashes --only-binary :all: --no-deps -r <lock>` (binary-only: see below) |
+| The TRELLIS.2 build's own wheels | SHA-256 of each file in `vendor/trellis2/whl` (`pins.TRELLIS2_WHEELS`) | `setup.py` `trellis_wheels`, before any is installed; then installed under the same flags from a temporary requirements file (`<name> @ file:///… --hash=sha256:…`, `--no-index`) |
 | TRELLIS.2 code | git commit `e7252619…` (`config.TRELLIS2_COMMIT`, unchanged) | git |
+
+**Binary-only installs (security review S1, 9 Dec 2026).** Every package install is ready-made wheels only: nothing is
+ever built from source, because a source build downloads build tools (setuptools, meson, maturin…) that no hash covers,
+and runs them. `setup.py` has one place that writes an install command, `install_command`, and it always adds
+`SAFE_INSTALL` = `--require-hashes --only-binary :all: --no-deps` (uv and pip alike; uv reads `--only-binary :all:` as
+`--no-build`); `pip_install` takes requirements files only. The locks still list each package's source-archive hash next
+to its wheel hashes (that is how `uv pip compile` writes them), but binary-only means the source archive is never used.
+If a pinned package ever has no wheel for this PC, setup stops at once (no retries) with a plain message: "Refused: <name>
+<version> has no ready-made file (wheel) for this PC, and E.Mesh never builds a package from source … Nothing was built".
+emesh.cmd, `get-uv.ps1` and the launcher install no packages (they only fetch the pinned uv, which brings Python 3.11 and
+makes the `.venv`). `tests/test_pins.py` checks every install command (uv and pip: both locks and the wheels), that no
+other file writes an install, and, with the real uv, that a package offered only as a source archive is refused without
+its build code running, and that local wheels install under the flags while a changed one is refused.
 
 **Python.** E.Mesh's own pinned uv is preferred everywhere: `emesh ctl` uses the `.venv`, then the Python 3.11 that uv
 installed (`uv python find 3.11 --managed-python`), and a Python on PATH (`py -3`, `python`) only for status, start and
@@ -198,7 +212,9 @@ PATH is used only when uv can't be downloaded at all.
    uv pip compile setup\locks\torch.in -o setup\locks\torch.lock --generate-hashes --no-deps --python-version 3.11 --python-platform x86_64-pc-windows-msvc --index-url https://download.pytorch.org/whl/cu128 --no-header
    ```
    `--no-deps` keeps each lock to exactly the listed set: the `.in` files are the complete list of what works together
-   (add a new dependency there by hand). Install into a clean `.venv`, run `uv pip check`, the tests and one model.
+   (add a new dependency there by hand). Every package must have a `win_amd64` (or `py3-none-any`) wheel at its
+   version for Python 3.11: setup never builds one. Install into a clean `.venv`, run `uv pip check`, the tests and one
+   model.
 5. A new TRELLIS.2 commit: also re-hash its `whl` folder into `pins.TRELLIS2_WHEELS` and compare its
    `requirements-lock.txt` with `requirements.in` (`tests/test_pins.py` checks every version there is in the lock).
 
@@ -236,7 +252,15 @@ their licences").
 - `tests/test_pins.py`: every download refused on a wrong SHA-256 before it is opened (uv through `get-uv.ps1` and the
   launcher, the model zips on both mirrors, RTMPose, Blender, a changed TRELLIS.2 wheel), served from a local test server;
   both lock files have an exact version and hashes for every package, match their `.in` files and keep every version of
-  the TRELLIS.2 build; packages install only with `--require-hashes`; weights are fetched at the pinned commits.
+  the TRELLIS.2 build; every install command (uv and pip, both locks and the TRELLIS.2 wheels) carries `--require-hashes`
+  and `--only-binary :all:` and nothing else writes one; with the real uv, a package offered only as a source archive is
+  refused with the plain message and its build code never runs, local wheels (a `+` in the version, a space in the path)
+  install and a changed one is refused; weights are fetched at the pinned commits.
+- `tests/test_weights.py` (after the download): every file of a fresh download is hashed against the manifest and
+  remembered (the next run hashes only code and configs); a changed file (same size: a `.safetensors`, `birefnet.py`, the
+  RTMPose `.onnx`, `pipeline.json`), a wrong size or a missing file stops setup with "Refused" and the file is deleted
+  (a cache link's blob with it); setup's weights step refuses a tampered download; the download script refuses a changed
+  `pipeline.json` before reading it; a refused file in a model zip brings that zip back on the next run.
 - `EMESH_UI_TEST_PORT=8963 node tests/server_control_ui.mjs`: the page test on another pair of ports, so two copies running
   at once never stop each other's server.
 

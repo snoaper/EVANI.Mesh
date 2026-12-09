@@ -117,6 +117,20 @@ def complete(models_dir: Path | str) -> bool:
     return True
 
 
+def zip_complete(models_dir: Path | str, name: str) -> bool:
+    """Every file of one manifest zip (dinov3, RMBG-2.0, rtmpose) is in place with its size: setup downloads that zip
+    again otherwise (so a file refused by check_downloaded comes back on the next run)."""
+    sec = manifest()["zips"][name]
+    root = Path(models_dir) / sec["dest"]
+    for rel, f in sec["files"].items():
+        try:
+            if (root / rel).stat().st_size != f["size"]:
+                return False
+        except OSError:
+            return False
+    return True
+
+
 # ---------------------------------------------------------------- hashing and this install's check file
 
 def _key(path: Path) -> str:
@@ -344,6 +358,62 @@ def adopt(donor: Path, target: Path, say=_quiet, link: bool | None = None) -> li
     check.donor = str(donor)
     check.save()
     return linked
+
+
+class WeightsRefused(Exception):
+    """A downloaded weights file is not the pinned one (it has been deleted), or one is missing after the download."""
+
+
+def _remove_download(p: Path, root: Path) -> None:
+    """Deletes a refused file. A Hugging Face cache entry may be a link to its blob: the blob goes too, but only when it
+    lies inside this install's own weights folder."""
+    try:
+        if p.is_symlink():
+            target = p.resolve()
+            p.unlink(missing_ok=True)
+            if target.is_relative_to(root.resolve()):
+                target.unlink(missing_ok=True)
+        else:
+            p.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def check_downloaded(models_dir: Path | str, say=_quiet) -> int:
+    """Run right after setup's downloads, before anything uses them: every file weights_manifest.json lists must be in
+    this install's own weights folder with its pinned size and SHA-256. A file this install already hashed at the same
+    size and time is not hashed again (CHECK_FILE); code and config files always are. On a mismatch the file is deleted
+    (so the next setup downloads it afresh) and WeightsRefused raised. Returns how many files were hashed."""
+    root = Path(models_dir)
+    check = CheckFile(root)
+    hashed = 0
+    try:
+        for e in entries():
+            p = root / e.rel
+            try:
+                st = p.stat()
+            except OSError:
+                raise WeightsRefused(f"{e.rel} is missing after the download. Run setup again.") from None
+            got = None
+            if stat.S_ISREG(st.st_mode) and st.st_size == e.size:
+                got = None if e.rel.lower().endswith(ALWAYS_HASH) else check.known(p, st)
+                if got is None:
+                    if e.size > (64 << 20):
+                        say(f"Checking {Path(e.rel).name} ({e.size >> 20} MB) against its pinned SHA-256")
+                    got = hash_file(p, say, Path(e.rel).name)
+                    hashed += 1
+            if got != e.sha256:
+                check.hashes.pop(_key(p), None)
+                _remove_download(p, root)
+                what = (f"SHA-256 {got[:12]}..., expected {e.sha256[:12]}..." if got else
+                        f"{st.st_size} bytes, expected {e.size}")
+                raise WeightsRefused(f"Refused {e.rel}: it is not the pinned file ({what}). It has been deleted and "
+                                     "nothing used it; run setup again to download it afresh.")
+            if not e.rel.lower().endswith(ALWAYS_HASH):
+                check.remember(p, st, got)
+    finally:
+        check.save()
+    return hashed
 
 
 def check_at_load(models_dir: Path | str) -> None:

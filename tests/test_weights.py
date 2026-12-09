@@ -525,6 +525,133 @@ def test_own_complete_weights_keep_the_usual_step(setup_mod, tmp_path):
     assert setup_mod.reuse_weights(_settings(own, [])) is False
 
 
+# ---------------------------------------------------------------- a fresh download is hashed before first use
+
+ALL_FILES = sum(len(f) for f in HF_FILES.values()) + sum(len(f) for _, f in ZIP_FILES.values())
+CODE_FILES = sum(1 for e in fake_manifest()["hf"].values() for r in e["files"] if r.endswith((".py", ".json"))) + \
+    sum(1 for _, f in ZIP_FILES.values() for r in f if r.endswith((".py", ".json")))
+
+
+def test_a_fresh_download_is_hashed_file_by_file_and_remembered(tmp_path):
+    own = make_weights(tmp_path / "m")
+    assert weights.check_downloaded(own) == ALL_FILES
+    # The next setup run hashes only the code and config files again; the big files are known by size and time.
+    assert weights.check_downloaded(own) == CODE_FILES
+    weights.check_at_load(own)
+
+
+@pytest.mark.parametrize("rel", [FLOW_ST, RMBG_ST, RMBG_PY, "rtmpose/v1/onnx/end2end.onnx",
+                                 weights.snapshot_rel(MAIN, pins.HF_REVISIONS[MAIN]) + "/pipeline.json"])
+def test_a_tampered_downloaded_file_is_refused_and_deleted(tmp_path, rel):
+    own = make_weights(tmp_path / "m")
+    tamper(own / rel)  # same size: only the hash can tell
+    with pytest.raises(weights.WeightsRefused, match=r"^Refused ") as e:
+        weights.check_downloaded(own)
+    assert "not the pinned file" in str(e.value) and "deleted" in str(e.value)
+    assert not (own / rel).exists()
+    assert (own / RMBG_PY if rel != RMBG_PY else own / FLOW_ST).exists()  # only the refused file goes
+
+
+def test_a_file_tampered_after_it_was_checked_is_still_caught_by_size_or_time(tmp_path):
+    own = make_weights(tmp_path / "m")
+    weights.check_downloaded(own)
+    st = (own / FLOW_ST).stat()
+    tamper(own / FLOW_ST)  # new bytes, new time: the remembered hash no longer vouches for it
+    os.utime(own / FLOW_ST, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    with pytest.raises(weights.WeightsRefused, match="Refused"):
+        weights.check_downloaded(own)
+    assert not (own / FLOW_ST).exists()
+
+
+def test_a_downloaded_file_of_the_wrong_size_is_refused_and_deleted(tmp_path):
+    own = make_weights(tmp_path / "m")
+    (own / RMBG_ST).write_bytes(b"R" * 10)
+    with pytest.raises(weights.WeightsRefused, match=r"Refused .*10 bytes"):
+        weights.check_downloaded(own)
+    assert not (own / RMBG_ST).exists()
+
+
+def test_a_missing_file_after_the_download_stops_setup(tmp_path):
+    own = make_weights(tmp_path / "m", skip="ckpts/shape_flow.safetensors")
+    with pytest.raises(weights.WeightsRefused, match="missing"):
+        weights.check_downloaded(own)
+
+
+def test_a_refused_cache_link_takes_its_blob_with_it(tmp_path):
+    """With symlinks on, a Hugging Face cache file is a link to its blob: both go."""
+    own = make_weights(tmp_path / "m")
+    blob = own / "hf" / "hub" / "models--microsoft--TRELLIS.2-4B" / "blobs" / "abc"
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(b"X" * 4096)  # the right size, the wrong bytes
+    (own / FLOW_ST).unlink()
+    try:
+        os.symlink(blob, own / FLOW_ST)
+    except OSError:
+        pytest.skip("symlinks are not allowed for this user")
+    with pytest.raises(weights.WeightsRefused):
+        weights.check_downloaded(own)
+    assert not (own / FLOW_ST).is_symlink() and not blob.exists()
+
+
+def test_setup_s_weights_step_refuses_a_tampered_download(setup_mod, tmp_path, monkeypatch):
+    own = tmp_path / "models"
+    calls = []
+
+    def fake_download(cmd, env=None, cwd=None):  # stands in for the Hugging Face download
+        calls.append(cmd)
+        make_weights(own)
+        tamper(own / FLOW_ST)
+
+    monkeypatch.setattr(setup_mod, "run", fake_download)
+    monkeypatch.setattr(setup_mod, "step_extra_models", lambda s: None)
+    monkeypatch.setattr(setup_mod, "step_pose_model", lambda s: None)
+    with pytest.raises(SystemExit) as e:
+        setup_mod.step_weights(_settings(own, []))
+    assert str(e.value).startswith("[setup] Refused ") and FLOW_ST in str(e.value)
+    assert not (own / FLOW_ST).exists()
+    # The download script is given pipeline.json's pinned hash, and it checks that file before it reads it.
+    assert calls[0][-1] == fake_manifest()["hf"][MAIN]["files"]["pipeline.json"]["sha256"]
+
+
+def test_setup_s_weights_step_passes_a_clean_download(setup_mod, tmp_path, monkeypatch):
+    own = tmp_path / "models"
+    monkeypatch.setattr(setup_mod, "run", lambda cmd, env=None, cwd=None: make_weights(own))
+    monkeypatch.setattr(setup_mod, "step_extra_models", lambda s: None)
+    monkeypatch.setattr(setup_mod, "step_pose_model", lambda s: None)
+    setup_mod.step_weights(_settings(own, []))
+    assert weights.complete(own)
+
+
+def _fake_hf_hub(tmp_path: Path, served: dict[str, bytes]) -> Path:
+    """A stand-in huggingface_hub that 'downloads' from memory into a cache folder (nothing reaches the network)."""
+    pkg = tmp_path / "stub" / "huggingface_hub"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text(
+        "import json, os\nfrom pathlib import Path\n"
+        "class constants:\n    HF_HUB_CACHE = os.path.join(os.environ['HF_HOME'], 'hub')\n"
+        f"SERVED = {{k: bytes.fromhex(v) for k, v in {json.dumps({k: v.hex() for k, v in served.items()})}.items()}}\n"
+        "def hf_hub_download(repo, name, revision):\n"
+        "    p = Path(constants.HF_HUB_CACHE) / repo / revision / name\n"
+        "    p.parent.mkdir(parents=True, exist_ok=True)\n"
+        "    p.write_bytes(SERVED[f'{repo}/{name}'])\n"
+        "    return str(p)\n", encoding="utf-8")
+    (pkg / "utils.py").write_text("class EntryNotFoundError(Exception):\n    pass\n", encoding="utf-8")
+    return pkg.parent
+
+
+def test_the_download_script_refuses_a_changed_pipeline_json_before_reading_it(setup_mod, tmp_path):
+    import subprocess
+    import sys
+    good = HF_FILES[MAIN]["pipeline.json"]
+    bad = json.dumps({"args": {"models": {"x": "evil/repo/ckpts/x"}}}).encode()
+    stub = _fake_hf_hub(tmp_path, {f"{MAIN}/pipeline.json": bad})
+    env = {**os.environ, "PYTHONPATH": str(stub), "HF_HOME": str(tmp_path / "hf")}
+    r = subprocess.run([sys.executable, "-c", setup_mod.HF_SCRIPT, MAIN, json.dumps(pins.HF_REVISIONS),
+                        hashlib.sha256(good).hexdigest()], env=env, capture_output=True, text=True)
+    assert r.returncode != 0 and "Refused" in r.stderr and "pipeline.json" in r.stderr
+    assert not list((tmp_path / "hf").rglob("pipeline.json"))  # deleted, never parsed
+
+
 # ---------------------------------------------------------------- the real manifest
 
 def test_the_manifest_matches_the_pins(monkeypatch):
@@ -573,3 +700,20 @@ def test_the_real_weights_on_this_pc_match_the_manifest(monkeypatch):
         pytest.skip("no E.Mesh weights on this PC")
     assert weights.complete(OWNER_MODELS)
     weights.check_at_load(OWNER_MODELS)
+
+
+def test_a_refused_file_in_a_model_zip_brings_that_zip_back_on_the_next_run(setup_mod, tmp_path, monkeypatch):
+    own = make_weights(tmp_path / "m")
+    assert all(weights.zip_complete(own, n) for n in ZIP_FILES)
+    tamper(own / "rtmpose/v1/onnx/pipeline.json")
+    with pytest.raises(weights.WeightsRefused):
+        weights.check_downloaded(own)
+    assert not weights.zip_complete(own, "rtmpose") and weights.zip_complete(own, "dinov3")
+    fetched = []
+    monkeypatch.setattr(setup_mod, "fetch_checked", lambda urls, dest, sha, what: fetched.append(what) or
+                        (_ for _ in ()).throw(SystemExit("stop here")))
+    with pytest.raises(SystemExit, match="stop here"):
+        setup_mod.step_pose_model(_settings(own, []))
+    assert fetched == ["the RTMPose download"]
+    setup_mod.step_extra_models(_settings(own, []))  # complete: nothing fetched
+    assert fetched == ["the RTMPose download"]

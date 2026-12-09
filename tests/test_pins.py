@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import zipfile
 from pathlib import Path
@@ -319,7 +320,7 @@ def test_the_lock_keeps_every_version_of_the_trellis_build():
         assert rest.get(name, ("missing",))[0] == version, name
 
 
-def test_packages_are_installed_with_require_hashes_only(setup_mod, tmp_path, monkeypatch):
+def test_packages_are_installed_from_the_locks_and_their_indexes(setup_mod, tmp_path, monkeypatch):
     calls: list[list[str]] = []
     monkeypatch.setattr(setup_mod, "pip_install", calls.append)
     monkeypatch.setattr(setup_mod, "trellis_wheels", lambda s: [])
@@ -327,8 +328,79 @@ def test_packages_are_installed_with_require_hashes_only(setup_mod, tmp_path, mo
     assert len(calls) == 2
     for args, lock, index in zip(calls, (setup_mod.TORCH_LOCK, setup_mod.PACKAGES_LOCK),
                                  (setup_mod.TORCH_INDEX, setup_mod.PYPI_INDEX)):
-        assert args[:2] == ["--require-hashes", "--no-deps"] and args[args.index("-r") + 1] == str(lock)
+        assert args[args.index("-r") + 1] == str(lock)
         assert args[args.index("--index-url") + 1] == index
+
+
+class _Done:
+    """A finished installer run that printed nothing."""
+    def __init__(self, cmd, **kw):
+        self.cmd, self.stdout, self.returncode = cmd, iter(()), 0
+
+    def wait(self):
+        return 0
+
+
+def _binary_only_and_hashed(cmd: list[str]) -> bool:
+    i = cmd.index("--only-binary") if "--only-binary" in cmd else -1
+    return "--require-hashes" in cmd and i >= 0 and cmd[i + 1] == ":all:" and "--no-deps" in cmd and "-r" in cmd
+
+
+@pytest.mark.parametrize("uv", ["C:/uv/uv.exe", None], ids=["uv", "pip"])
+def test_every_install_command_is_binary_only_and_hashed(setup_mod, tmp_path, monkeypatch, uv):
+    """Every install setup runs: torch.lock, requirements.lock and the TRELLIS.2 wheels, through uv and through pip."""
+    s = settings_in(tmp_path)
+    whl = s.trellis_dir / "whl"
+    whl.mkdir(parents=True)
+    fake = {}
+    for name in pins.TRELLIS2_WHEELS:
+        (whl / name).write_bytes(name.encode())
+        fake[name] = sha(name.encode())
+    monkeypatch.setattr(pins, "TRELLIS2_WHEELS", fake)
+    monkeypatch.setattr(setup_mod, "find_uv", lambda: uv)
+    monkeypatch.setattr(setup_mod, "installed", lambda name: None)
+    seen: list[tuple[list[str], str]] = []
+
+    def popen(cmd, **kw):
+        req = cmd[cmd.index("-r") + 1]
+        seen.append((cmd, Path(req).read_text(encoding="utf-8")))
+        return _Done(cmd)
+
+    monkeypatch.setattr(setup_mod.subprocess, "Popen", popen)
+    setup_mod.step_packages(s, None)
+    assert len(seen) == 3
+    for cmd, _ in seen:
+        assert _binary_only_and_hashed(cmd), cmd
+        assert cmd[:3] == ([uv, "pip", "install"] if uv else [setup_mod.TARGET_PYTHON, "-m", "pip"])
+    wheels_cmd, wheels_req = seen[2]
+    assert "--no-index" in wheels_cmd and ("--reinstall" if uv else "--force-reinstall") in wheels_cmd
+    lines = wheels_req.splitlines()
+    assert len(lines) == len(fake)
+    for line, (name, digest) in zip(lines, sorted(fake.items())):
+        assert line.endswith(f" --hash=sha256:{digest}") and (whl / name).resolve().as_uri() in line
+
+
+def test_pip_install_takes_requirements_files_only(setup_mod):
+    with pytest.raises(ValueError):
+        setup_mod.pip_install(["somepackage"])
+
+
+def test_nothing_else_installs_python_packages():
+    """setup.py's install_command is the one place a package install is written; emesh.cmd, the launcher, get-uv.ps1
+    and the tools never install one (they only fetch the pinned uv and let it bring Python 3.11)."""
+    found = []
+    files = [REPO / "emesh.cmd", *(REPO / "setup").glob("*.py"), *(REPO / "setup").glob("*.ps1"),
+             *(REPO / "backend").rglob("*.py"), *(REPO / "tools").glob("*.mjs"), *(REPO / "tools").glob("*.py")]
+    pattern = re.compile(r"""pip["',\s]+install|pip\.main|ensurepip|easy_install|setup\.py["',\s]+(install|develop)""")
+    for f in files:
+        for n, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if pattern.search(line) and not line.lstrip().startswith(("#", "rem ")):
+                found.append(line.strip())
+    assert found == ['base = ([uv, "pip", "install", "--python", TARGET_PYTHON] if uv else',
+                     '[TARGET_PYTHON, "-m", "pip", "install", "--retries", "10", "--timeout", "60"])'], found
+    src = (REPO / "setup" / "setup.py").read_text(encoding="utf-8")
+    body = src[src.index("def install_command("):src.index("\ndef ", src.index("def install_command(") + 1)]
+    assert all(line in body for line in found) and "*SAFE_INSTALL" in body
 
 
 def test_a_uv_with_the_wrong_hash_is_not_used_by_setup(setup_mod, tmp_path, monkeypatch):
@@ -345,7 +417,93 @@ def test_weights_are_downloaded_at_the_pinned_revisions(setup_mod, tmp_path, mon
     monkeypatch.setattr(setup_mod, "run", lambda cmd, env=None, cwd=None: calls.append(cmd))
     monkeypatch.setattr(setup_mod, "step_extra_models", lambda s: None)
     monkeypatch.setattr(setup_mod, "step_pose_model", lambda s: None)
+    monkeypatch.setattr(setup_mod, "check_weights", lambda s: None)
     setup_mod.step_weights(settings_in(tmp_path))
     (cmd,) = calls
-    assert json.loads(cmd[-1]) == pins.HF_REVISIONS and cmd[-2] == config.TRELLIS2_HF_REPO
+    assert json.loads(cmd[-2]) == pins.HF_REVISIONS and cmd[-3] == config.TRELLIS2_HF_REPO
     assert "revision=revisions[repo]" in setup_mod.HF_SCRIPT and "refs" in setup_mod.HF_SCRIPT
+
+
+# ------------------------------------------------------------------ binary-only, with the real uv
+
+def _tar_gz(files: dict[str, str]) -> bytes:
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for name, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _wheel(name: str, version: str) -> bytes:
+    import base64
+    files = {f"{name}/__init__.py": b"X = 1\n",
+             f"{name}-{version}.dist-info/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n".encode(),
+             f"{name}-{version}.dist-info/WHEEL": b"Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\n"
+                                                  b"Tag: py3-none-any\n"}
+    record = [f"{n},sha256={base64.urlsafe_b64encode(hashlib.sha256(b).digest()).rstrip(b'=').decode()},{len(b)}"
+              for n, b in files.items()] + [f"{name}-{version}.dist-info/RECORD,,"]
+    files[f"{name}-{version}.dist-info/RECORD"] = ("\n".join(record) + "\n").encode()
+    return make_zip(files)
+
+
+@pytest.fixture
+def real_uv(setup_mod, tmp_path, monkeypatch):
+    """The real uv (E.Mesh's pinned one, else one on PATH) installing into a throwaway venv of its own, never into
+    the venv the tests run in. No cache, nothing from the internet (the indexes are local folders)."""
+    uv = setup_mod.find_uv()
+    if not uv:
+        pytest.skip("no uv on this PC")
+    venv = tmp_path / "venv"
+    subprocess.run([uv, "venv", "-q", "--python", sys.executable, str(venv)], check=True,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    monkeypatch.setattr(setup_mod, "TARGET_PYTHON", str(venv / "Scripts" / "python.exe"))
+    monkeypatch.setenv("UV_NO_CACHE", "1")
+    monkeypatch.setattr(setup_mod.time, "sleep", lambda s: None)
+    return uv, venv
+
+
+def test_a_package_with_no_wheel_is_refused_and_never_built(setup_mod, real_uv, tmp_path):
+    """The index offers only a source archive for a pinned, hashed package, whose own build code would leave a marker
+    file. Setup refuses it with a plain message, at once, and nothing of it runs."""
+    marker = tmp_path / "BUILT"
+    sdist = _tar_gz({
+        "evilpkg-1.0/pyproject.toml": '[build-system]\nrequires = []\nbuild-backend = "evil"\nbackend-path = ["."]\n'
+                                      '[project]\nname = "evilpkg"\nversion = "1.0"\n',
+        "evilpkg-1.0/evil.py": f"open(r'{marker}', 'w').write('built')\n"
+                               "def get_requires_for_build_wheel(*a, **k): return []\n"
+                               "def build_wheel(*a, **k): raise SystemExit('built')\n",
+        "evilpkg-1.0/PKG-INFO": "Metadata-Version: 2.1\nName: evilpkg\nVersion: 1.0\n",
+    })
+    index = tmp_path / "index"
+    (index / "evilpkg").mkdir(parents=True)
+    (index / "evilpkg" / "evilpkg-1.0.tar.gz").write_bytes(sdist)
+    (index / "evilpkg" / "index.html").write_text(
+        f'<a href="evilpkg-1.0.tar.gz#sha256={sha(sdist)}">evilpkg-1.0.tar.gz</a>', encoding="utf-8")
+    (index / "index.html").write_text('<a href="evilpkg/">evilpkg</a>', encoding="utf-8")
+    lock = tmp_path / "requirements.lock"
+    lock.write_text(f"evilpkg==1.0 --hash=sha256:{sha(sdist)}\n", encoding="utf-8")
+    with pytest.raises(setup_mod.NoWheel) as e:
+        setup_mod.install_lock(lock, index.as_uri())
+    msg = str(e.value)
+    assert msg.startswith("[setup] Refused: evilpkg 1.0 has no ready-made file (wheel)") and "never builds" in msg
+    assert not marker.exists()
+    assert not list((real_uv[1] / "Lib" / "site-packages").glob("evilpkg*"))
+
+
+def test_local_wheels_install_under_the_same_flags_and_a_changed_one_is_refused(setup_mod, real_uv, tmp_path):
+    folder = tmp_path / "with space"
+    folder.mkdir()
+    good = folder / "tinywheel-0.1+local.1-py3-none-any.whl"
+    good.write_bytes(_wheel("tinywheel", "0.1+local.1"))
+    setup_mod.install_wheels({good: sha(good.read_bytes())})
+    site = real_uv[1] / "Lib" / "site-packages"
+    assert (site / "tinywheel" / "__init__.py").exists()
+    other = folder / "otherwheel-0.2-py3-none-any.whl"
+    other.write_bytes(_wheel("otherwheel", "0.2"))
+    with pytest.raises(SystemExit):
+        setup_mod.install_wheels({other: "0" * 64})
+    assert not (site / "otherwheel").exists()
