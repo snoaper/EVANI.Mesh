@@ -103,11 +103,45 @@ in its own `%LOCALAPPDATA%\E.Mesh`, which was empty; with no way to get E.Mesh's
   `offline`, `no-access`, `bad-download`, `folder-not-empty`, `fetch-failed`, `stopped` (Stop during the fetch), in plain words. The tab shows its own card,
   "E.Mesh's files couldn't be fetched", with those words and **Retry** (no red line, no dead end). It goes once E.Mesh is
   installing or installed.
-- **The model weights** (about 18 GB) are not fetched twice: when this install has none, setup (`reuse_weights`,
-  `backend/emesh/weights.py`) looks for another E.Mesh with a complete set in `EMESH_PROJECT_ROOTS` (or
-  `EMESH_REUSE_MODELS_FROM`) and uses that folder as its `models_dir` (`models_shared: true` in emesh.local.json). A shared
-  folder is never downloaded into or changed; if it stops being complete, this install goes back to its own folder.
-  Only a set at the pinned Hugging Face commits (below) counts as complete.
+- **The model weights** (about 16 GB) need not be fetched twice: see "Taking up another E.Mesh's weights" below.
+
+## Taking up another E.Mesh's weights, file by file (security review follow-up, 9 Dec 2026)
+
+Evani.App's security worker found that weights reuse trusted another E.Mesh's folder by file names only, while
+`MODELS/RMBG-2.0` is loaded with `trust_remote_code` (its `birefnet.py` runs). Evani.App therefore set
+`EMESH_MODELS_DIR=<install>\models` for its own installs, which switched reuse off (a 16 GB download). Now setup
+(`reuse_weights` in `setup/setup.py`, `backend/emesh/weights.py`) checks every file before it uses any:
+
+- **What each file must be** is in `backend/emesh/weights_manifest.json` (committed; never fetched at install time):
+  every Hugging Face file setup downloads, by the LFS SHA-256 in the pinned revision's tree (the small `.json` files
+  downloaded fresh and checked against their git blob id, then hashed), and every file inside the pinned dinov3,
+  RMBG-2.0 and RTMPose zips by its own SHA-256. 39 files. It was made by `setup/make_weights_manifest.py` from fresh
+  downloads into an empty folder, and this PC's own weights matched it file for file.
+- **Every donor file is hashed**, the small code and config files (`.py`, `.json`) every time, the big ones too, with
+  progress lines. What was hashed is remembered in this install's own `models\.emesh-weights-check.json`, by path, size
+  and modification time, so a second look is fast; a donor's own copy of that file is never read.
+- **One mismatch, or an extra code file** (a `.py`, or a pickle-style weights file such as `.bin`, `.pt`, `.pth`) in a
+  donor's model folders (each pinned snapshot, `MODELS/dinov3`, `MODELS/RMBG-2.0`, `rtmpose/...`), and that donor is
+  skipped entirely: anything already taken from it is removed and the next donor, or the usual download, follows.
+  Harmless extra files (pictures, notes, the donor's `hf/modules` copy) are ignored and not copied.
+- **The weights become this install's own.** Setup no longer points `models_dir` at another folder (the old
+  `models_shared` setting is replaced by a checked copy on the next setup run). Code, configs and every small file are
+  **copied**, hashed again while they are copied. Only the big `.safetensors` files are **hard-linked** when the donor
+  is on the same drive (about 16 GB saved): safetensors holds numbers only, nothing in it can run, and a donor that
+  deletes or re-downloads its copy (a new file) leaves this one alone. A link is used only for a plain file whose size
+  and time are still the ones just hashed. `EMESH_REUSE_LINK=0` copies those too.
+- **Checked again at every model load** (`weights.check_at_load`, in the TRELLIS.2 worker): every manifest `.py` and
+  `.json` must still match, no unlisted code file may sit in a model folder, and a linked file whose size or time
+  changed since it was taken up is hashed again. A mismatch stops the load with "Run E.Mesh's setup again".
+
+**Which donors.** Without `EMESH_MODELS_DIR`: E.Mesh installs inside `EMESH_PROJECT_ROOTS` (only folders named like
+E.Mesh's), then the folders in `EMESH_REUSE_MODELS_FROM`. **With `EMESH_MODELS_DIR` set** (Evani.App's own install):
+only the folders `EMESH_REUSE_MODELS_FROM` names, so reuse happens only when Evani.App asks for it.
+
+**How Evani.App switches reuse back on:** keep `EMESH_MODELS_DIR=<install>\models` and, for `ctl install`, also pass
+`EMESH_REUSE_MODELS_FROM=<the other E.Mesh folder, or its weights folder>` (`;`-separated for several), for example
+the owner's proven checkout. Nothing else changes; a donor that fails any check is simply not used, and setup downloads.
+Optional: `EMESH_REUSE_LINK=0` to copy instead of hard-linking.
 
 ## Everything setup downloads is pinned and checked before use (security review R1, 9 Dec 2026)
 
@@ -143,7 +177,10 @@ PATH is used only when uv can't be downloaded at all.
    `setup/get-uv.ps1` (the zip's hash and the hash of the `uv.exe` inside it); `tests/test_pins.py` fails until they agree.
 3. Weights: set the new commit in `pins.HF_REVISIONS` (the snapshot folder name under
    `models/hf/hub/models--<org>--<repo>/snapshots/`, or the commit on the model's Hugging Face page). Installs at the old
-   commit then download the new one and stop sharing an old set.
+   commit then download the new one and no longer take up an old set. After moving a weights pin (or a model zip),
+   make the weights manifest again into a new empty folder and commit it:
+   `.venv\Scripts\python.exe -I setup\make_weights_manifest.py --work .evani\tmp\weights-manifest\<new> --check-local models`
+   (`tests/test_weights.py` fails while the manifest and the pins disagree).
 4. Python packages: edit the exact version in `setup/locks/requirements.in` or `setup/locks/torch.in`, then make the
    locks again with uv:
    ```bat
@@ -179,8 +216,11 @@ their licences").
 - `node tests/server_control_ui.mjs [--shots]`: the tab page end to end in a hidden, muted Chrome, at 1280, 700, 2560, 428 and 360 px (the narrow tab's card sits right under the top bar).
 - `node tests/fetch_bootstrap.mjs [--online]`: getting E.Mesh's files (tools/emesh-fetch.mjs) into throwaway folders: a
   shallow clone, a zip like GitHub's, no address, a bad address, offline, private or gone, a folder with other files.
-- `tests/test_weights.py`: a new install takes up another E.Mesh's complete weights (at the pinned commits only) and never
-  writes into them.
+- `tests/test_weights.py`: a new install takes up another E.Mesh's weights only after every file checks out: a changed
+  `birefnet.py`, a changed `.safetensors` (same size), a changed config or an extra `.py` / `.bin` rejects the whole donor
+  and nothing from it stays; a clean donor is copied (big files linked) and never written to; the check file is this
+  install's own; the load-time check catches changed code, extra code and a changed link; Evani.App's own install
+  reuses only a donor it names; the manifest matches the pins, the pinned pipeline and this PC's own weights.
 - `tests/test_pins.py`: every download refused on a wrong SHA-256 before it is opened (uv through `get-uv.ps1` and the
   launcher, the model zips on both mirrors, RTMPose, Blender, a changed TRELLIS.2 wheel), served from a local test server;
   both lock files have an exact version and hashes for every package, match their `.in` files and keep every version of

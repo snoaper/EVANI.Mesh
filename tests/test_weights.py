@@ -1,13 +1,16 @@
 """A new E.Mesh install takes up the model weights another E.Mesh on this PC already downloaded (backend/emesh/weights.py,
-setup.py reuse_weights), and never downloads into or changes that other install's folder.
+setup.py reuse_weights) only after checking every file against weights_manifest.json; it copies (or hard-links the big
+.safetensors) into its own folder and never writes into the other install's folder.
 
-Everything is made in the test's own folder (fake weights: tiny files in the Hugging Face cache layout); the owner's own
-emesh.local.json and models are never read or written.
+Everything is made in the test's own folder (fake weights: small files in the real layout, with a fake manifest made
+from them); the owner's own emesh.local.json and models are only read, by the tests at the end.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -15,33 +18,55 @@ import pytest
 from emesh import config, pins, weights
 
 REPO = Path(__file__).resolve().parents[1]
-MODELS = {
-    "sparse_structure_decoder": "microsoft/TRELLIS-image-large/ckpts/ss_dec",
-    "shape_flow": "ckpts/shape_flow",
+OWNER_MODELS = Path(r"C:\VibeArea\EVANI.Mesh\models")
+MAIN, LARGE = "microsoft/TRELLIS.2-4B", "microsoft/TRELLIS-image-large"
+PIPELINE = json.dumps({"args": {"models": {"sparse_structure_decoder": f"{LARGE}/ckpts/ss_dec",
+                                           "shape_flow": "ckpts/shape_flow"}}}).encode()
+HF_FILES = {
+    MAIN: {"pipeline.json": PIPELINE, "ckpts/shape_flow.json": b'{"name": "flow"}',
+           "ckpts/shape_flow.safetensors": b"S" * 4096},
+    LARGE: {"ckpts/ss_dec.json": b'{"name": "dec"}', "ckpts/ss_dec.safetensors": b"D" * 2048},
 }
+ZIP_FILES = {
+    "dinov3": ("MODELS", {"dinov3/config.json": b"{}", "dinov3/model.safetensors": b"V" * 3000,
+                          "dinov3/README.md": b"readme"}),
+    "RMBG-2.0": ("MODELS", {"RMBG-2.0/birefnet.py": b"class BiRefNet: pass\n", "RMBG-2.0/config.json": b'{"a": 1}',
+                            "RMBG-2.0/model.safetensors": b"R" * 5000}),
+    "rtmpose": ("rtmpose", {"v1/onnx/end2end.onnx": b"O" * 1000, "v1/onnx/pipeline.json": b"{}"}),
+}
+
+
+def _rec(data: bytes) -> dict:
+    return {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def fake_manifest() -> dict:
+    return {
+        "hf": {repo: {"revision": pins.HF_REVISIONS[repo], "files": {k: _rec(v) for k, v in files.items()}}
+               for repo, files in HF_FILES.items()},
+        "zips": {name: {"zip_sha256": "0" * 64, "dest": dest, "files": {k: _rec(v) for k, v in files.items()}}
+                 for name, (dest, files) in ZIP_FILES.items()},
+    }
+
+
+@pytest.fixture(autouse=True)
+def _fake_manifest(monkeypatch):
+    monkeypatch.setattr(weights, "_manifest_cache", fake_manifest())
+    monkeypatch.delenv("EMESH_REUSE_LINK", raising=False)
 
 
 def make_weights(models: Path, skip: str | None = None, revisions: dict | None = None) -> Path:
     revs = revisions or pins.HF_REVISIONS
-    hub = models / "hf" / "hub"
-    main = hub / "models--microsoft--TRELLIS.2-4B" / "snapshots" / revs["microsoft/TRELLIS.2-4B"]
-    main.mkdir(parents=True)
-    (main / "pipeline.json").write_text(json.dumps({"args": {"models": MODELS}}), encoding="utf-8")
-    for name in ("ckpts/shape_flow",):
-        for ext in (".json", ".safetensors"):
-            if f"{name}{ext}" != skip:
-                (main / f"{name}{ext}").parent.mkdir(parents=True, exist_ok=True)
-                (main / f"{name}{ext}").write_text("x")
-    large = hub / "models--microsoft--TRELLIS-image-large" / "snapshots" / revs["microsoft/TRELLIS-image-large"] / "ckpts"
-    large.mkdir(parents=True)
-    for ext in (".json", ".safetensors"):
-        (large / f"ss_dec{ext}").write_text("x")
-    for extra in weights.EXTRA:
-        (models / "MODELS" / extra).mkdir(parents=True)
-        (models / "MODELS" / extra / "model.safetensors").write_text("x")
-    pose = models / "rtmpose" / "v1" / "onnx"
-    pose.mkdir(parents=True)
-    (pose / "end2end.onnx").write_text("x")
+    for repo, files in HF_FILES.items():
+        snap = models / weights.snapshot_rel(repo, revs[repo])
+        for rel, data in files.items():
+            if rel != skip:
+                (snap / rel).parent.mkdir(parents=True, exist_ok=True)
+                (snap / rel).write_bytes(data)
+    for dest, files in ZIP_FILES.values():
+        for rel, data in files.items():
+            (models / dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            (models / dest / rel).write_bytes(data)
     return models
 
 
@@ -53,6 +78,26 @@ def make_install(folder: Path, models: Path | None = None) -> Path:
         (folder / "emesh.local.json").write_text(json.dumps({"models_dir": str(models)}), encoding="utf-8")
     return folder
 
+
+def tamper(path: Path, data: bytes | None = None) -> None:
+    """Changes a file's bytes but keeps its size (a size check alone would miss it)."""
+    old = path.read_bytes()
+    new = data if data is not None else bytes([old[0] ^ 1]) + old[1:]
+    assert len(new) == len(old)
+    path.write_bytes(new)
+
+
+def snapshot(folder: Path) -> list:
+    return sorted((p.relative_to(folder).as_posix(), p.stat().st_mtime_ns, p.read_bytes()) for p in folder.rglob("*")
+                  if p.is_file())
+
+
+RMBG_PY = "MODELS/RMBG-2.0/birefnet.py"
+RMBG_ST = "MODELS/RMBG-2.0/model.safetensors"
+FLOW_ST = weights.snapshot_rel(MAIN, pins.HF_REVISIONS[MAIN]) + "/ckpts/shape_flow.safetensors"
+
+
+# ---------------------------------------------------------------- what counts as a complete set, and where donors are
 
 def test_complete_needs_every_file(tmp_path):
     assert weights.complete(make_weights(tmp_path / "a"))
@@ -90,6 +135,140 @@ def test_finds_another_install_s_weights_but_never_its_own(tmp_path):
     assert weights.find_donor(own, [], [tmp_path / "D" / "weights"]) == elsewhere.resolve()
 
 
+# ---------------------------------------------------------------- every donor file checked
+
+def test_a_clean_donor_is_accepted_and_becomes_this_install_s_own(tmp_path):
+    donor = make_weights(tmp_path / "donor")
+    before = snapshot(donor)
+    own = tmp_path / "new" / "models"
+    lines: list[str] = []
+    assert weights.reuse(own, [], [donor], lines.append) == donor.resolve()
+    assert weights.complete(own)
+    assert snapshot(donor) == before  # the donor is only read
+    assert not (donor / weights.CHECK_FILE).exists()
+    for e in weights.entries():
+        assert (own / e.rel).read_bytes() == (donor / e.rel).read_bytes()
+        same = os.path.samefile(own / e.rel, donor / e.rel)
+        # Code, configs and every small file are copies; only the .safetensors may be hard links (same drive here).
+        assert same == e.rel.endswith(".safetensors"), e.rel
+    for repo, rev in pins.HF_REVISIONS.items():
+        assert (own / "hf" / "hub" / f"models--{repo.replace('/', '--')}" / "refs" / "main").read_text() == rev
+    check = json.loads((own / weights.CHECK_FILE).read_text(encoding="utf-8"))
+    assert set(check["linked"]) == {e.rel for e in weights.entries() if e.rel.endswith(".safetensors")}
+    weights.check_at_load(own)
+    assert any("Took up the checked weights" in line for line in lines)
+
+
+def test_link_off_copies_everything(tmp_path, monkeypatch):
+    monkeypatch.setenv("EMESH_REUSE_LINK", "0")
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    assert weights.reuse(own, [], [donor]) is not None
+    assert not any(os.path.samefile(own / e.rel, donor / e.rel) for e in weights.entries())
+    assert json.loads((own / weights.CHECK_FILE).read_text(encoding="utf-8"))["linked"] == {}
+
+
+@pytest.mark.parametrize("rel", [RMBG_PY, RMBG_ST, FLOW_ST, "MODELS/RMBG-2.0/config.json"])
+def test_a_tampered_donor_file_rejects_the_whole_donor(tmp_path, rel):
+    donor = make_weights(tmp_path / "donor")
+    tamper(donor / rel)
+    own = tmp_path / "own"
+    lines: list[str] = []
+    assert weights.reuse(own, [], [donor], lines.append) is None
+    assert not [p for p in own.rglob("*") if p.is_file() and p.name != weights.CHECK_FILE]  # nothing taken
+    assert any("Not using" in line and "not the pinned file" in line for line in lines)
+    with pytest.raises(weights.DonorRejected):
+        weights.adopt(donor, own)
+
+
+@pytest.mark.parametrize("extra", ["MODELS/RMBG-2.0/evil.py", "MODELS/RMBG-2.0/sub/helper.py",
+                                   "MODELS/dinov3/pytorch_model.bin",
+                                   weights.snapshot_rel(MAIN, pins.HF_REVISIONS[MAIN]) + "/ckpts/x.py"])
+def test_an_extra_code_file_rejects_the_donor(tmp_path, extra):
+    donor = make_weights(tmp_path / "donor")
+    (donor / extra).parent.mkdir(parents=True, exist_ok=True)
+    (donor / extra).write_text("import os\n")
+    with pytest.raises(weights.DonorRejected, match="code files"):
+        weights.adopt(donor, tmp_path / "own")
+    assert not (tmp_path / "own" / "MODELS").exists()
+
+
+def test_extra_harmless_files_are_ignored_and_not_copied(tmp_path):
+    donor = make_weights(tmp_path / "donor")
+    (donor / "MODELS" / "RMBG-2.0" / "notes.txt").write_text("hi")
+    (donor / "hf" / "modules" / "transformers_modules" / "x.py").parent.mkdir(parents=True)
+    (donor / "hf" / "modules" / "transformers_modules" / "x.py").write_text("old copy")  # not a model folder
+    own = tmp_path / "own"
+    assert weights.reuse(own, [], [donor]) is not None
+    assert not (own / "MODELS" / "RMBG-2.0" / "notes.txt").exists() and not (own / "hf" / "modules").exists()
+
+
+def test_a_bad_donor_is_skipped_for_the_next_good_one(tmp_path):
+    bad, good = make_weights(tmp_path / "bad"), make_weights(tmp_path / "good")
+    tamper(bad / RMBG_PY)
+    assert weights.reuse(tmp_path / "own", [], [bad, good]) == good.resolve()
+
+
+def test_the_check_file_is_this_install_s_and_never_the_donor_s(tmp_path, monkeypatch):
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    tamper(donor / RMBG_ST)
+    # A donor's own record claiming its files are fine is never read.
+    fake = weights.CheckFile(donor)
+    for e in weights.entries():
+        fake.remember(donor / e.rel, (donor / e.rel).stat(), e.sha256)
+    fake.save()
+    with pytest.raises(weights.DonorRejected):
+        weights.adopt(donor, own)
+
+
+def test_a_second_check_is_fast_but_code_is_always_hashed(tmp_path, monkeypatch):
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    weights.verify_donor(donor, weights.CheckFile(own))  # nothing saved: the first look hashes everything
+    check = weights.CheckFile(own)
+    weights.verify_donor(donor, check)
+    check.save()
+    hashed: list[str] = []
+    real = weights.hash_file
+    monkeypatch.setattr(weights, "hash_file", lambda p, *a, **k: hashed.append(p.name) or real(p, *a, **k))
+    weights.verify_donor(donor, weights.CheckFile(own))
+    assert sorted(hashed) == sorted(Path(e.rel).name for e in weights.entries() if e.rel.endswith((".py", ".json")))
+    # A big file changed (same size, new time): hashed again and refused.
+    tamper(donor / RMBG_ST)
+    hashed.clear()
+    with pytest.raises(weights.DonorRejected, match="not the pinned file"):
+        weights.verify_donor(donor, weights.CheckFile(own))
+    assert "model.safetensors" in hashed
+
+
+# ---------------------------------------------------------------- checked again when the model loads
+
+def test_check_at_load_catches_changed_code_extra_code_and_a_changed_link(tmp_path):
+    donor = make_weights(tmp_path / "donor")
+    own = tmp_path / "own"
+    weights.reuse(own, [], [donor])
+    weights.check_at_load(own)
+    tamper(own / RMBG_PY)
+    with pytest.raises(weights.WeightsNotTrusted, match="birefnet.py"):
+        weights.check_at_load(own)
+    tamper(own / RMBG_PY)  # flipped back
+    weights.check_at_load(own)
+    (own / "MODELS" / "RMBG-2.0" / "extra.py").write_text("x")
+    with pytest.raises(weights.WeightsNotTrusted, match="code files"):
+        weights.check_at_load(own)
+    (own / "MODELS" / "RMBG-2.0" / "extra.py").unlink()
+    tamper(donor / FLOW_ST)  # written in place through the donor's name: the linked file changes too
+    with pytest.raises(weights.WeightsNotTrusted, match="has changed"):
+        weights.check_at_load(own)
+
+
+def test_check_at_load_passes_on_a_normal_download(tmp_path):
+    weights.check_at_load(make_weights(tmp_path / "m"))  # nothing linked, every code file pinned
+
+
+# ---------------------------------------------------------------- setup's step
+
 @pytest.fixture
 def setup_mod(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LOCAL_CONFIG", tmp_path / "emesh.local.json")
@@ -106,44 +285,126 @@ def _settings(models: Path, roots: list[Path]) -> config.Settings:
                            blender=models.parent / "blender.exe")
 
 
-def test_setup_takes_up_the_weights_and_never_writes_there(setup_mod, tmp_path):
+def test_setup_takes_up_checked_weights_into_its_own_folder(setup_mod, tmp_path):
     roots = tmp_path / "projects"
     make_install(roots / "EVANI.Mesh")
     donor = make_weights(roots / "EVANI.Mesh" / "models")
-    before = sorted((p.relative_to(donor), p.stat().st_mtime_ns) for p in donor.rglob("*"))
-    s = _settings(tmp_path / "new" / "models", [roots])
-    assert setup_mod.reuse_weights(s) is True
-    local = json.loads(config.LOCAL_CONFIG.read_text(encoding="utf-8"))
-    assert Path(local["models_dir"]) == donor.resolve() and local["models_shared"] is True
-    # A second setup run: still shared, nothing to download.
-    assert setup_mod.reuse_weights(_settings(donor.resolve(), [roots])) is True
-    assert sorted((p.relative_to(donor), p.stat().st_mtime_ns) for p in donor.rglob("*")) == before
+    before = snapshot(donor)
+    own = tmp_path / "new" / "models"
+    assert setup_mod.reuse_weights(_settings(own, [roots])) is True
+    assert weights.complete(own)
+    assert not config.LOCAL_CONFIG.exists()  # models_dir stays this install's own; nothing points at the donor
+    assert snapshot(donor) == before
+    # A second setup run: its own set is complete, the usual step fetches nothing.
+    assert setup_mod.reuse_weights(_settings(own, [roots])) is False
 
 
-def test_a_shared_set_that_broke_is_left_alone(setup_mod, tmp_path):
+def test_setup_downloads_as_usual_when_the_donor_was_changed(setup_mod, tmp_path):
+    roots = tmp_path / "projects"
+    make_install(roots / "EVANI.Mesh")
+    donor = make_weights(roots / "EVANI.Mesh" / "models")
+    tamper(donor / RMBG_PY)
+    own = tmp_path / "new" / "models"
+    assert setup_mod.reuse_weights(_settings(own, [roots])) is False
+    assert not (own / "MODELS").exists()
+
+
+@pytest.fixture
+def own_repo_models(setup_mod, tmp_path, monkeypatch):
+    """Points config.REPO at a temp folder so the legacy-shared test never writes into the real models folder."""
+    fake_repo = tmp_path / "repo"
+    fake_repo.mkdir()
+    monkeypatch.setattr(config, "REPO", fake_repo)
+    return fake_repo / "models"
+
+
+def test_an_old_shared_setting_is_replaced_by_a_checked_copy(setup_mod, own_repo_models, tmp_path):
+    """An older setup pointed models_dir at another install's folder: this install gets its own folder back and takes
+    that folder's weights up only after checking them."""
     donor = make_weights(tmp_path / "donor")
+    before = snapshot(donor)
     config.write_local({"models_dir": str(donor), "models_shared": True})
-    (donor / "rtmpose" / "v1" / "onnx" / "end2end.onnx").unlink()
+    s = _settings(donor, [])
+    assert setup_mod.reuse_weights(s) is True
+    assert s.models_dir == own_repo_models.resolve() and weights.complete(own_repo_models)
+    local = json.loads(config.LOCAL_CONFIG.read_text(encoding="utf-8"))
+    assert local["models_shared"] is False and local["models_dir"] == ""
+    assert snapshot(donor) == before
+
+
+def test_an_old_shared_setting_gets_its_own_folder(setup_mod, own_repo_models, tmp_path):
+    donor = make_weights(tmp_path / "donor")
+    tamper(donor / RMBG_PY)
+    config.write_local({"models_dir": str(donor), "models_shared": True})
     s = _settings(donor, [])
     assert setup_mod.reuse_weights(s) is False  # the usual download step runs...
-    assert s.models_dir == (config.REPO / "models").resolve()  # ...into this install's own folder, not the other one
+    assert s.models_dir == own_repo_models.resolve()  # ...into this install's own folder, not the other one
     assert json.loads(config.LOCAL_CONFIG.read_text(encoding="utf-8"))["models_shared"] is False
 
 
-def test_own_complete_weights_or_a_chosen_folder_keep_the_usual_step(setup_mod, tmp_path, monkeypatch):
-    own = make_weights(tmp_path / "own")
-    assert setup_mod.reuse_weights(_settings(own, [])) is False
-    monkeypatch.setenv("EMESH_MODELS_DIR", str(tmp_path / "chosen"))
+def test_evani_app_s_own_install_reuses_only_a_donor_it_names(setup_mod, tmp_path, monkeypatch):
     roots = tmp_path / "projects"
     make_install(roots / "EVANI.Mesh")
-    make_weights(roots / "EVANI.Mesh" / "models")
-    assert setup_mod.reuse_weights(_settings(tmp_path / "chosen", [roots])) is False
-    assert not config.LOCAL_CONFIG.exists()
+    donor = make_weights(roots / "EVANI.Mesh" / "models")
+    own = tmp_path / "install" / "models"
+    monkeypatch.setenv("EMESH_MODELS_DIR", str(own))
+    assert setup_mod.reuse_weights(_settings(own, [roots])) is False  # project roots are not searched
+    assert not own.exists()
+    monkeypatch.setenv("EMESH_REUSE_MODELS_FROM", str(roots / "EVANI.Mesh"))
+    assert setup_mod.reuse_weights(_settings(own, [roots])) is True
+    assert weights.complete(own) and not config.LOCAL_CONFIG.exists()
 
 
-def test_the_real_weights_on_this_pc_count_as_complete():
-    """Read only: the owner's own downloaded weights pass the check a new install would use (skipped elsewhere)."""
-    owner = Path(r"C:\VibeArea\EVANI.Mesh\models")
-    if not (owner / "hf").exists():
+def test_own_complete_weights_keep_the_usual_step(setup_mod, tmp_path):
+    own = make_weights(tmp_path / "own")
+    assert setup_mod.reuse_weights(_settings(own, [])) is False
+
+
+# ---------------------------------------------------------------- the real manifest
+
+def test_the_manifest_matches_the_pins(monkeypatch):
+    monkeypatch.setattr(weights, "_manifest_cache", None)
+    man = weights.manifest()
+    assert {repo: sec["revision"] for repo, sec in man["hf"].items()} == pins.HF_REVISIONS
+    zips = {name: sec["zip_sha256"] for name, sec in man["zips"].items()}
+    assert zips == {**{n: p["sha256"] for n, p in pins.EXTRA_MODELS.items()}, "rtmpose": pins.RTMPOSE_SHA256}
+    assert {sec["dest"] for sec in man["zips"].values()} == {"MODELS", "rtmpose"}
+    files = man["hf"][MAIN]["files"]
+    assert "pipeline.json" in files
+    for sec in man["hf"].values():
+        for rel in sec["files"]:
+            if rel.endswith(".safetensors"):
+                assert rel[:-len(".safetensors")] + ".json" in sec["files"]
+    for name in pins.EXTRA_MODELS:
+        listed = man["zips"][name]["files"]
+        assert f"{name}/model.safetensors" in listed and f"{name}/config.json" in listed
+    assert "RMBG-2.0/birefnet.py" in man["zips"]["RMBG-2.0"]["files"]
+    assert any(r.endswith("end2end.onnx") for r in man["zips"]["rtmpose"]["files"])
+    assert all(len(f["sha256"]) == 64 for e in man["hf"].values() for f in e["files"].values())
+
+
+def test_the_manifest_names_every_model_in_the_pinned_pipeline(monkeypatch):
+    """pipeline.json (hash-checked against the manifest) names exactly the models the manifest lists."""
+    monkeypatch.setattr(weights, "_manifest_cache", None)
+    man = weights.manifest()
+    p = OWNER_MODELS / weights.snapshot_rel(MAIN, pins.HF_REVISIONS[MAIN]) / "pipeline.json"
+    if not p.is_file():
         pytest.skip("no E.Mesh weights on this PC")
-    assert weights.complete(owner)
+    assert pins.sha256_file(p) == man["hf"][MAIN]["files"]["pipeline.json"]["sha256"]
+    want = {f"{MAIN}/pipeline.json"}
+    for path in json.loads(p.read_text(encoding="utf-8"))["args"]["models"].values():
+        full = path if path.startswith(LARGE) else f"{MAIN}/{path}"
+        for ext in (".json", ".safetensors"):
+            want.add(full + ext)
+    have = {f"{repo}/{rel}" for repo, sec in man["hf"].items() for rel in sec["files"]}
+    assert have == want
+
+
+def test_the_real_weights_on_this_pc_match_the_manifest(monkeypatch):
+    """Read only: every code and config file of the owner's own weights matches, every big file has its size (the
+    big files' hashes were checked when the manifest was made, and by the end-to-end install check)."""
+    monkeypatch.setattr(weights, "_manifest_cache", None)
+    if not (OWNER_MODELS / "hf").exists():
+        pytest.skip("no E.Mesh weights on this PC")
+    assert weights.complete(OWNER_MODELS)
+    weights.check_at_load(OWNER_MODELS)

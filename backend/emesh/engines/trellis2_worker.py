@@ -21,6 +21,7 @@ import os
 import sys
 import time
 import traceback
+from pathlib import Path
 
 os.environ.setdefault("OPENCV_IO_ENABLE_OPENEXR", "1")
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
@@ -190,6 +191,13 @@ class Engine:
     def load(self) -> None:
         if self.pipeline is not None:
             return
+        # The weights folder (this process's working folder) must still hold the pinned files: RMBG-2.0's birefnet.py
+        # runs with trust_remote_code, so its code and configs are re-checked on every load (weights.check_at_load).
+        backend = str(Path(__file__).resolve().parents[2])
+        if backend not in sys.path:
+            sys.path.append(backend)
+        from emesh import weights
+        weights.check_at_load(os.getcwd())
         _apply_windows_patches()
         import torch
         if not torch.cuda.is_available():

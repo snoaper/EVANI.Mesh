@@ -1,0 +1,191 @@
+{
+ "about": "SHA-256 of every weights file setup puts in place, from the pinned revisions and zips in pins.py. Made by setup/make_weights_manifest.py; never edit by hand.",
+ "hf": {
+  "microsoft/TRELLIS.2-4B": {
+   "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+   "files": {
+    "ckpts/shape_dec_next_dc_f16c32_fp16.json": {
+     "size": 678,
+     "sha256": "5f1b856dffce79466fb18f5f0eefc08f08c673b24b3c05b20359c0b6d318a209"
+    },
+    "ckpts/shape_dec_next_dc_f16c32_fp16.safetensors": {
+     "size": 948490494,
+     "sha256": "e3b718d3e43e4f8780e9a24ac6fff231811a67e3b058e336e10fe654c911d581"
+    },
+    "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.json": {
+     "size": 458,
+     "sha256": "7ebd6d367393f52fee9e92c2b3d727a9026a338549c6a6fa84c7ea122140ffdd"
+    },
+    "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors": {
+     "size": 2584574424,
+     "sha256": "07cd0596f634c5adc1890023d16023afc5eed02fb84b22bb23aff5bf0030fbbd"
+    },
+    "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.json": {
+     "size": 458,
+     "sha256": "ddbd7a1d34ce9a8e7af2f6ef9ae686d9ab49f69e62dacb98d8409b511cdbd5e2"
+    },
+    "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.safetensors": {
+     "size": 2584574424,
+     "sha256": "ec5e0917ef9b7e25ad51dffc7d19687a42019871f94239f2fa7f86264c55b70f"
+    },
+    "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.json": {
+     "size": 458,
+     "sha256": "31f4fdad9974930e5e9324ac9dfb6ef7de6b30cea51854ba515ef827a8d353b2"
+    },
+    "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.safetensors": {
+     "size": 2584672728,
+     "sha256": "580401269059a339b8318ab9ced459a13ba63391721c83a6c383198c29e77686"
+    },
+    "ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.json": {
+     "size": 458,
+     "sha256": "3093796257a62f838d2e5578ac4580ca3b7d88d10b87d348065d3fdfcc4c2077"
+    },
+    "ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.safetensors": {
+     "size": 2584672728,
+     "sha256": "8371aa1c5d13be79dcd5ddfd2cf3835e902e204dc34427169a1c702828e1a94d"
+    },
+    "ckpts/ss_flow_img_dit_1_3B_64_bf16.json": {
+     "size": 467,
+     "sha256": "6cdfb636854f60ffcadd8c49244169cd449f34c5ccdb55b5ff7c04678f9c399e"
+    },
+    "ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors": {
+     "size": 2584426920,
+     "sha256": "ca01377c485bec418076d38ee80166d32dc776d744f2553b835cba1e97a7abf6"
+    },
+    "ckpts/tex_dec_next_dc_f16c32_fp16.json": {
+     "size": 705,
+     "sha256": "22074e4ab5b28e2b72d33a3fe61bf416134b89e12d0fc5c729f37da75da0c4d1"
+    },
+    "ckpts/tex_dec_next_dc_f16c32_fp16.safetensors": {
+     "size": 948458812,
+     "sha256": "97ea69addea2ecd9312910f5f548234665eef51c088386180b7cd5b258645e3c"
+    },
+    "pipeline.json": {
+     "size": 4186,
+     "sha256": "222c359ab1ed9bc6735a640a34f95d47f8681b9bc4aaa101bfb80274676253c6"
+    }
+   }
+  },
+  "microsoft/TRELLIS-image-large": {
+   "revision": "25e0d31ffbebe4b5a97464dd851910efc3002d96",
+   "files": {
+    "ckpts/ss_dec_conv3d_16l8_fp16.json": {
+     "size": 245,
+     "sha256": "646781293f1cda74720de85d1cef50a957fb4aebd9a4bd014e454e32f2330ac5"
+    },
+    "ckpts/ss_dec_conv3d_16l8_fp16.safetensors": {
+     "size": 147591972,
+     "sha256": "1c76d4a40519aa2d711cc263a8404105231ac26db31d946bed48b84fee79009a"
+    }
+   }
+  }
+ },
+ "zips": {
+  "dinov3": {
+   "zip_sha256": "1b6d24ef5f5e70435160eb7ac318426cf7a6ba20d3f159d17b0dd168fc7de672",
+   "dest": "MODELS",
+   "files": {
+    "dinov3/LICENSE.md": {
+     "size": 7503,
+     "sha256": "25d122eb8f5b880fd23c736fb6ea8018ee45c12237e00b8a86d14c653904999e"
+    },
+    "dinov3/README.md": {
+     "size": 14520,
+     "sha256": "5395522a8a611d0578b6036f47e60445381ee4b2c7508f0e93d9e4c1e876fa63"
+    },
+    "dinov3/config.json": {
+     "size": 745,
+     "sha256": "135ecd23e34a70b6fbed8b083fdecb319b7e3a54e3d849258bbe4ddcf1783bb5"
+    },
+    "dinov3/gitattributes": {
+     "size": 1519,
+     "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361"
+    },
+    "dinov3/model.safetensors": {
+     "size": 1212559808,
+     "sha256": "dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179"
+    },
+    "dinov3/preprocessor_config.json": {
+     "size": 585,
+     "sha256": "960c41d1f3a7778b936365769a2d90550b318a6c0a53a0296957adacfe5e0dd7"
+    }
+   }
+  },
+  "RMBG-2.0": {
+   "zip_sha256": "0d39c4e2b2e6a5ce3ef644ee7fed0df7c4c93da275903305ca8a88c63413a147",
+   "dest": "MODELS",
+   "files": {
+    "RMBG-2.0/BiRefNet_config.py": {
+     "size": 391,
+     "sha256": "f9478b17d938fc1bb386837822d7868f4db5b0678de3995dd96bb337d7eea82c"
+    },
+    "RMBG-2.0/LICENSE.txt": {
+     "size": 152,
+     "sha256": "c2b44d8dadede9c528a3eb312edc29c1465aa5c2d38cd389f1f4241b62e44762"
+    },
+    "RMBG-2.0/README.md": {
+     "size": 8712,
+     "sha256": "3ba23f4bc3de945afaab05255093d17ed2a8e08ba2274394032335f32539f370"
+    },
+    "RMBG-2.0/birefnet.py": {
+     "size": 93729,
+     "sha256": "3aa62be6e87884520c7c74bde5a10fcbbc8d6da4b464af416279deea0e40390d"
+    },
+    "RMBG-2.0/collage5.png": {
+     "size": 4515604,
+     "sha256": "f9f802564aa1e3a7c90762c7e65b77007f081cb179cdd9b42607bad3b1fdaf16"
+    },
+    "RMBG-2.0/config.json": {
+     "size": 424,
+     "sha256": "77a82bab37d78a2be309161342c04e93a447bd7b8c5b2449a70824de0333b317"
+    },
+    "RMBG-2.0/diagram1.png": {
+     "size": 21269,
+     "sha256": "74afae5fa37eeb45758d26c96293d02fc6a5be353b57d3a00c2b352f28ca22b6"
+    },
+    "RMBG-2.0/model.safetensors": {
+     "size": 884878856,
+     "sha256": "566ed80c3d95f87ada6864d4cbe2290a1c5eb1c7bb0b123e984f60f76b02c3a7"
+    },
+    "RMBG-2.0/preprocessor_config.json": {
+     "size": 413,
+     "sha256": "8b1011d3f9341cc70dde093fbf4aabf089a3c7a900d2b1208107c7b806aa9a80"
+    },
+    "RMBG-2.0/t4.png": {
+     "size": 2159885,
+     "sha256": "43a9453f567d9bff7fe4481205575bbf302499379047ee6073247315452ba8fb"
+    }
+   }
+  },
+  "rtmpose": {
+   "zip_sha256": "f7fbb6c5c11a1bb70f3d445e4ddec5d144ea89ad5649c081ef976f9b24a0b741",
+   "dest": "rtmpose",
+   "files": {
+    "20230831/rtmpose_onnx/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504/deploy.json": {
+     "size": 356,
+     "sha256": "42cdb5a0b67478b5650aa499a9c2ba7f852d5c168e1b482c330b57f4cc2c324e"
+    },
+    "20230831/rtmpose_onnx/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504/detail.json": {
+     "size": 1242,
+     "sha256": "7f91c5a2676c6b544d7d8fe3e3c740293ce1d4fae6ee27825122865f304d9095"
+    },
+    "20230831/rtmpose_onnx/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504/end2end.onnx": {
+     "size": 54330655,
+     "sha256": "5c0a4bf67953e6d2ac43ce15e77dc9d5d354ae18430a47d2c5963a7bc5683e3c"
+    },
+    "20230831/rtmpose_onnx/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504/output_onnxruntime.jpg": {
+     "size": 44059,
+     "sha256": "3e4cfcc0830faf07742c954bc5cc939afd9d7e1e6669ad8250928e26c0c68761"
+    },
+    "20230831/rtmpose_onnx/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504/output_pytorch.jpg": {
+     "size": 44059,
+     "sha256": "3e4cfcc0830faf07742c954bc5cc939afd9d7e1e6669ad8250928e26c0c68761"
+    },
+    "20230831/rtmpose_onnx/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504/pipeline.json": {
+     "size": 3647,
+     "sha256": "212763bd04f0f883491f32db5fbaaf75ae50c756556650468b08868fb0e0d7f0"
+    }
+   }
+  }
+ }
+}

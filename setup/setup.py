@@ -239,24 +239,28 @@ def step_weights(settings: config.Settings) -> None:
 
 
 def reuse_weights(settings: config.Settings) -> bool:
-    """True when the weights step has nothing to download: this install takes up a complete set another E.Mesh on this
-    PC already downloaded (about 18 GB saved), or already uses one. A shared folder is never downloaded into or changed."""
+    """True when the weights step has nothing to download: this install took up, into its own weights folder, a set
+    another E.Mesh on this PC already downloaded (about 16 GB saved), after checking every file against
+    weights_manifest.json (weights.reuse). A donor that doesn't check out is skipped and never changed.
+
+    Which donors: with EMESH_MODELS_DIR set (Evani.App's own install), only the folders EMESH_REUSE_MODELS_FROM names;
+    otherwise also E.Mesh installs inside the project roots."""
+    extra = weights.reuse_from_env()
     local = config.read_local()
     if local.get("models_shared"):
-        if weights.complete(settings.models_dir):
-            say(f"Using the model weights already on this PC: {settings.models_dir}")
-            return True
-        # The other install's set is no longer whole: never download into it; this install gets its own folder back.
+        # An older setup pointed this install at another install's folder. It gets its own folder back, and that
+        # folder is checked file by file like any other donor.
+        former = Path(local.get("models_dir") or settings.models_dir)
         config.write_local({"models_dir": "", "models_shared": False})
-        settings.models_dir = (config.REPO / "models").resolve()
-    if os.environ.get("EMESH_MODELS_DIR") or weights.complete(settings.models_dir):
-        return False  # the owner's own folder, or this install's own complete set: the usual step (it fetches nothing new)
-    donor = weights.find_donor(settings.models_dir, settings.project_roots, weights.reuse_from_env())
-    if not donor:
+        if not os.environ.get("EMESH_MODELS_DIR"):
+            settings.models_dir = (config.REPO / "models").resolve()
+        extra = [former, *extra]
+    if weights.complete(settings.models_dir):
+        return False  # this install's own complete set: the usual step (it fetches nothing new)
+    roots = [] if os.environ.get("EMESH_MODELS_DIR") else settings.project_roots
+    if not extra and not roots:
         return False
-    config.write_local({"models_dir": str(donor), "models_shared": True})
-    say(f"Found E.Mesh's model weights already on this PC, so nothing is downloaded: {donor}")
-    return True
+    return weights.reuse(settings.models_dir, roots, extra, say) is not None
 
 
 def step_pose_model(settings: config.Settings) -> None:
