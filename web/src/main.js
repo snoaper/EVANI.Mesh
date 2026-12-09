@@ -400,7 +400,8 @@ async function renderSelected() {
     busy.hidden = true
   }
   if (m.state === 'failed' && !m.has_model) msg(`That one failed: ${m.error || 'unknown error'}`, true)
-  if (m.has_model) {
+  // A model still being painted is rewritten as it goes (and is too big to read in one go): it shows once it is done.
+  if (m.has_model && !(active(m) && m.task === 'generate')) {
     const kind = wantedKind(m)
     const f = m.files[kind]
     const key = `${m.id}:${kind}:${f && f.size}`
@@ -413,10 +414,14 @@ async function renderSelected() {
         S.loadedKey = key
         S.stats = stats
         S.paused = false
+        if (S.loadMsg && $('#msg').textContent === S.loadMsg) msg('') // a leftover "Could not show the model"
+        S.loadMsg = ''
         renderAnim(stats)
         renderStats(m, stats)
       } catch (e) {
-        msg(`Could not show the model: ${e.message}`, true)
+        // A file that is still being rewritten is not an error: it is tried again at the next look.
+        S.loadMsg = e.saving ? e.message : `Could not show the model: ${e.message}`
+        msg(S.loadMsg, !e.saving)
       } finally {
         S.loading = false
       }

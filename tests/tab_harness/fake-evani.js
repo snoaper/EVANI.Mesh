@@ -5,6 +5,7 @@
     if (!res.ok || body.missing) {
       const e = new Error(body.error || 'failed')
       e.code = -32602
+      if (body.changed) e.data = { reason: 'changed' }
       throw e
     }
     return body
@@ -36,6 +37,34 @@
   }
   const hw = new URLSearchParams(location.search).get('hw') || 'ok'
   const nofiles = new URLSearchParams(location.search).get('nofiles') === '1'
+  // Chunked reads (evani.files.read(path, {offset, length?, version?})), picked with the page address:
+  //   (left out)   the new Evani.App: parts of at most 8 MB, the version checked on every later part
+  //   ?legacy=1    an older Evani.App: the object is ignored and the whole file comes back with no `length`
+  //                (a file over 8 MB is refused: "a tab can read up to 8 MB at once")
+  //   ?changed=N   the first N later parts (offset > 0) are refused with reason "changed", as if the file was rewritten
+  // Every read is recorded in window.__fakeEvani.reads.
+  const legacy = new URLSearchParams(location.search).get('legacy') === '1'
+  let changedLeft = Number(new URLSearchParams(location.search).get('changed')) || 0
+  window.__fakeEvani.reads = []
+  window.__fakeEvani.changedLeft = (n) => { if (n !== undefined) changedLeft = n; return changedLeft }
+  const readFile = async (p, as) => {
+    const opts = as && typeof as === 'object' ? as : null
+    window.__fakeEvani.reads.push({ path: p, as: opts ? { offset: opts.offset, length: opts.length, version: opts.version } : as })
+    if (opts && !legacy) {
+      if (opts.offset > 0 && changedLeft > 0) {
+        changedLeft--
+        const e = new Error('The file changed while it was being read.')
+        e.code = -32602
+        e.data = { reason: 'changed' }
+        throw e
+      }
+      const q = new URLSearchParams({ offset: String(opts.offset || 0) })
+      if (opts.length !== undefined) q.set('length', String(opts.length))
+      if (opts.version !== undefined) q.set('version', opts.version)
+      return j(await fetch(`/proj/${encodeURI(p)}?${q}`, { cache: 'no-store' }))
+    }
+    return j(await fetch(`/proj/${encodeURI(p)}?as=${opts ? 'base64' : as || 'text'}`, { cache: 'no-store' }))
+  }
   window.evani = {
     api: { version: 1 },
     callTool: async (name, args) => {
@@ -56,7 +85,7 @@
     env: async () => ({ project: { name: 'Harness', folderName: 'Harness' }, theme: 'dark', shown: true, visible: true, apiVersion: 1, mode: 'tab' }),
     on: (ev, fn) => { (handlers[ev] = handlers[ev] || []).push(fn) },
     files: {
-      read: async (p, as) => j(await fetch(`/proj/${encodeURI(p)}?as=${as || 'text'}`, { cache: 'no-store' })),
+      read: readFile,
       // ?nofiles=1: the project's top folder has no small file, so the tab's mailbox has nothing to copy a request with.
       list: async (p) => {
         const r = await j(await fetch(`/list?path=${encodeURIComponent(p || '')}`, { cache: 'no-store' }))

@@ -160,7 +160,6 @@ Meta's, under its own DINOv3 License. nvdiffrast / nvdiffrec inside the TRELLIS.
 E.Mesh's own repository has no top-level LICENSE file: choosing one is the owner's decision (README, "Models used and
 their licences").
 
-
 ## Tests
 
 - `tests/test_service_contract.py`: the real `emesh.cmd ctl <verb>` run as Evani.App runs it (cmd.exe /d /s /c, the small
@@ -175,6 +174,8 @@ their licences").
   header, a port held by another program, install and its steps, the four verbs only; `-m gpu` adds the graphics card
   check (a child holding 1 GB on the card is gone and the memory is back after Stop).
 - `tests/server_control_state.mjs`: the tab's states from faked answers.
+- `node tests/big_model_ui.mjs`: a 40 MB model in the tab (0.5.10): chunked reads of 8 MB, the "changed" restart, the older
+  Evani.App fallbacks (whole file, `.part` files), no model load while generating, a leftover red line cleared (harness port 8971).
 - `node tests/server_control_ui.mjs [--shots]`: the tab page end to end in a hidden, muted Chrome, at 1280, 700, 2560, 428 and 360 px (the narrow tab's card sits right under the top bar).
 - `node tests/fetch_bootstrap.mjs [--online]`: getting E.Mesh's files (tools/emesh-fetch.mjs) into throwaway folders: a
   shallow clone, a zip like GitHub's, no address, a bad address, offline, private or gone, a folder with other files.
@@ -186,3 +187,10 @@ their licences").
   the TRELLIS.2 build; packages install only with `--require-hashes`; weights are fetched at the pinned commits.
 - `EMESH_UI_TEST_PORT=8963 node tests/server_control_ui.mjs`: the page test on another pair of ports, so two copies running
   at once never stop each other's server.
+
+## Big model files in the tab
+
+Evani.App reads at most 8 MB of a file at once. The tab (0.5.10, `readBig` in `web/src/transport-evani.js`) reads a model in parts with
+`evani.files.read(path, {offset, version})`, restarts on a `changed` answer, and does not load a model while it is generating
+(it is rewritten as it is painted). The `.partNNN` copies that `tab_bridge.py` makes of finished models are only for older Evani.App;
+they can go once every Evani.App has chunked reads.

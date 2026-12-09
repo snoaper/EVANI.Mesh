@@ -6,6 +6,9 @@ python tests/tab_harness/serve.py <project folder> <port>
 
 Endpoints the stand-in bridge uses (each mirrors one evani.* call, with the same limits on paths):
   GET  /proj/<path>?as=text|base64|dataUrl   evani.files.read
+  GET  /proj/<path>?offset=N[&length=N][&version=V]   evani.files.read(path, {offset, length, version}): a part of at most
+                                             8 MB as {size, base64, offset, length, version, done}; a version that no longer
+                                             matches the file answers {"changed": true} (the bridge rejects with reason "changed")
   GET  /list?path=<folder>                   evani.files.list
   POST /copy   {"from", "to"}                evani.files.copy (only into .evani/tabs/emesh/, never over a file)
   POST /gen    {"prompt"}                    evani.images.generate (copies the test picture into generated-images/)
@@ -31,6 +34,7 @@ PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8941
 STATIC = {"/": HERE / "index.html", "/index.html": HERE / "index.html", "/fake-evani.js": HERE / "fake-evani.js",
           "/emesh.js": Path(os.environ.get("EMESH_HARNESS_BUNDLE") or REPO / "web" / "dist" / "emesh.js"), "/style.css": REPO / "web" / "style.css"}
 GENERATED = []
+PART_LIMIT = 8 * 1024 * 1024  # Evani.App's cap for one read
 # Evani.App's custom tab frame policy (customTabCsp), except connect-src: the stand-in bridge reaches this server
 # with fetch(), where the real tab has 'none'. 'self' still refuses fetch(blob:), as the tab does, so a page that
 # reads its own blob: addresses with fetch() (three.js' default for GLB textures) breaks here the same way.
@@ -73,7 +77,21 @@ class H(BaseHTTPRequestHandler):
                 p = inside(unquote(u.path[6:]))
                 if not p.is_file():  # Evani rejects the call; answered 200 so the browser logs no failed load
                     return self.send(200, {"error": "not found", "missing": True})
-                as_ = parse_qs(u.query).get("as", ["text"])[0]
+                q = parse_qs(u.query)
+                as_ = q.get("as", ["text"])[0]
+                if "offset" in q:
+                    st = p.stat()
+                    version = f"{st.st_mtime_ns}-{st.st_size}"
+                    if q.get("version", [version])[0] != version:
+                        return self.send(200, {"changed": True, "error": "the file changed", "missing": True})
+                    offset = int(q["offset"][0])
+                    length = min(int(q.get("length", [PART_LIMIT])[0]), PART_LIMIT)
+                    with p.open("rb") as fh:
+                        fh.seek(offset)
+                        piece = fh.read(length)
+                    return self.send(200, {"path": unquote(u.path[6:]), "size": st.st_size, "base64": base64.b64encode(piece).decode(),
+                                           "offset": offset, "length": len(piece), "version": version,
+                                           "done": offset + len(piece) >= st.st_size})
                 data = p.read_bytes()
                 out = {"path": unquote(u.path[6:]), "size": len(data), "mime": mimetypes.guess_type(p.name)[0]}
                 if as_ == "text":

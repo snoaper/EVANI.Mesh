@@ -334,6 +334,52 @@ export class EvaniTransport {
   async loadFile(model, kind) {
     const f = model.files[kind]
     if (!f) throw new Error('No such file')
+    return this.readBig(f.path, f)
+  }
+
+  // A file of any size, in parts of at most 8 MB (Evani.App's limit for one read): evani.files.read(path, {offset,
+  // version}). The first answer's version goes with every later call; when the file changes between two parts (a model
+  // still being painted is rewritten) the call is refused with reason "changed" and the read starts over, three times.
+  // An older Evani.App ignores the object and answers the whole file with no `length`; when it refuses a file over
+  // 8 MB, a finished model still has its .partNNN copies (backend/emesh/tab_bridge.py), read by readParts.
+  async readBig(path, f) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const chunks = []
+      let at = 0
+      let version
+      try {
+        for (;;) {
+          const r = await window.evani.files.read(path, { offset: at, version })
+          if (r.length === undefined) {
+            // Older Evani.App: the whole file in one answer.
+            return (r.base64 !== undefined ? b64ToBytes(r.base64) : b64ToBytes((await window.evani.files.read(path, 'base64')).base64)).buffer
+          }
+          if (!(r.length > 0) && !r.done) throw new Error('Evani.App read nothing from the model file.')
+          version = r.version
+          chunks.push(b64ToBytes(r.base64))
+          at += r.length
+          if (r.done) break
+        }
+      } catch (e) {
+        if (e?.data?.reason === 'changed') continue
+        if (f?.parts?.length > 1) return this.readParts(f) // older Evani.App and a finished model: the .part files
+        throw e
+      }
+      const out = new Uint8Array(at)
+      let p = 0
+      for (const c of chunks) {
+        out.set(c, p)
+        p += c.length
+      }
+      return out.buffer
+    }
+    const e = new Error('The model is still being saved; it will show when it is finished.')
+    e.saving = true
+    throw e
+  }
+
+  // The .partNNN copies of a file (each under 8 MB), read one by one and joined.
+  async readParts(f) {
     const chunks = []
     for (const part of f.parts || [f.path]) {
       const r = await window.evani.files.read(part, 'base64')
