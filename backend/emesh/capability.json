@@ -168,8 +168,8 @@
   "hardware": {
     "spec_file": "backend/emesh/hardware_spec.json",
     "needs": {
-      "gpu": "NVIDIA with at least 8 GB of memory (min_vram_mb 7500)",
-    "gpu_any_vendor": "Since tab 0.5.6 the tab opens on any maker's graphics card with 8 GB or more (hardware_spec.json gpu.any_vendor); making new 3D models still needs NVIDIA (TRELLIS.2 is CUDA-only), so on another maker's card only saved models can be opened, viewed and downloaded. The driver need is for NVIDIA cards only.",
+      "gpu": "NVIDIA with at least 8 GB of memory (min_vram_mb 7500), or one of the AMD cards in hardware_spec.json gpu.amd (the AMD path, status test)",
+    "gpu_any_vendor": "Since tab 0.5.6 the tab opens on any maker's graphics card with 8 GB or more (hardware_spec.json gpu.any_vendor); making new 3D models needs NVIDIA, or since December 2026 a card on AMD's list (gpu.amd: Radeon RX 9070, 9070 XT, 9060 XT, AI PRO R9700, RX 7900 XTX, PRO W7900, RX 7700; status test, not yet run on a real AMD card; see docs/amd.md). On any other card only saved models can be opened, viewed and downloaded. The NVIDIA driver need is for NVIDIA cards; listed AMD cards need AMD Software: Adrenalin Edition 26.2.2 or newer.",
       "driver": "NVIDIA driver 570 or newer (CUDA 12.8)",
       "ram": "32 GB or more (min_total_mb 30000)",
       "os": "Windows 11 64-bit (build 22000+)",
@@ -194,7 +194,7 @@
       }
     ],
     "check_without_installing": "python setup/hwcheck.py --json   (standard library only; exit 0 = can run, 3 = can't, with what is missing)",
-    "offer_rule": "Offer E.Mesh only when hwcheck passes (or resource_check shows an NVIDIA card with >= 7.5 GB and >= 30 GB RAM). On a PC that falls short, don't mention it."
+    "offer_rule": "Offer E.Mesh only when hwcheck passes (or resource_check shows an NVIDIA card with >= 7.5 GB, or a card on gpu.amd's list, and >= 30 GB RAM). On a PC that falls short, don't mention it."
   },
   "install": {
     "installed_when": [
@@ -336,8 +336,9 @@
   "licences": {
     "own_use": "All parts allow local personal use.",
     "commercial_blockers": [
-      "nvdiffrast / nvdiffrec (NVIDIA Source Code License): non-commercial only; a paid service needs NVIDIA's permission or a replacement",
-      "RMBG-2.0 background remover (BRIA, CC BY-NC 4.0): non-commercial only; swap to an MIT remover such as BiRefNet for commercial use",
+      "nvdiffrast / nvdiffrec (NVIDIA Source Code License): non-commercial only; a paid service needs NVIDIA's permission or a replacement (NVIDIA path only)",
+      "cubvh inside the cumesh wheel (NVIDIA Source Code License for instant-ngp at the pinned commit): non-commercial only (NVIDIA path only)",
+      "RMBG-2.0 background remover (BRIA, CC BY-NC 4.0): non-commercial only; swap to an MIT remover such as BiRefNet for commercial use (NVIDIA path only)",
       "DINOv3 (Meta, DINOv3 License): read its terms before offering it to customers",
       "Meshy animation clips: made on the owner's own Meshy account for his own use; check Meshy's terms before shipping them in a product or giving them to customers"
     ],
@@ -349,6 +350,7 @@
       "Blender 4.5 LTS": "GPL-3.0 (files it makes are yours)",
       "three.js": "MIT"
     },
+    "amd_path": "The AMD path installs none of the four non-commercial parts: E.Mesh's own MIT code stands in for nvdiffrast, cumesh (with cubvh), flex_gemm and o_voxel's compiled part, and BiRefNet (MIT) replaces RMBG-2.0 (THIRD-PARTY-NOTICES.md, The AMD path).",
     "generated_models": "The models E.Mesh makes are the user's; for products sold to customers, clear the non-commercial parts above first.",
     "not_used": "Hunyuan3D (its licence excludes the EU, UK and South Korea)"
   },

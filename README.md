@@ -313,8 +313,10 @@ The script writes the tab's saved-model catalog and any needed file parts. The o
 | [TRELLIS-image-large](https://huggingface.co/microsoft/TRELLIS-image-large) sparse-structure decoder (Microsoft) | Part of the TRELLIS.2 pipeline | MIT | None |
 | [TRELLIS.2 Windows build](https://github.com/IgorAherne/TRELLIS.2-stableprojectorz) (StableProjectorz) | Windows wheels and low-memory mode | MIT | None |
 | nvdiffrast / nvdiffrec (NVIDIA, inside that build) | Rasterising and texture baking | NVIDIA Source Code License (non-commercial) | **Non-commercial use only.** A paid service needs NVIDIA's permission or a replacement. |
+| cubvh (inside that build's cumesh wheel, as `_cubvh.pyd`) | Closest-point search while remeshing | NVIDIA Source Code License (instant-ngp, non-commercial) at the pinned commit | **Non-commercial use only.** cubvh became MIT only later (191b020, August 2026); the pinned wheel bundles the older code. |
 | DINOv3 ViT-L (Meta), mirrored by the Windows build | Reads the picture for TRELLIS.2 | DINOv3 License | Meta's own licence: read its terms (attribution, acceptable use) before offering it to customers |
 | [RMBG-2.0](https://huggingface.co/briaai/RMBG-2.0) (BRIA), mirrored by the Windows build | Cuts the background out of the picture | CC BY-NC 4.0 | **Non-commercial use only.** Commercial use needs a BRIA licence or a swap to an MIT background remover such as BiRefNet. |
+| [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) (ZhengPeng7), the AMD path only | Cuts the background out of the picture, in place of RMBG-2.0 | MIT | None |
 | [RTMPose-m](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) (OpenMMLab) | Finds body joints for rigging (ONNX on the CPU) | Apache-2.0 | None |
 | [Blender 4.5 LTS](https://www.blender.org) | Rigging, skinning, animation, FBX; run headless as a separate program | GPL-3.0 | None for the files it makes. Shipping Blender itself means following the GPL. |
 | [three.js](https://threejs.org) | The 3D viewer | MIT | None |
@@ -339,10 +341,16 @@ does not contain them. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists ea
 conditions. CoACD's licence text is kept in `backend/emesh/codegen/LICENSE-COACD.txt` and three.js' in
 `web/dist/LICENSE-THREE.txt`.
 
-**Non-commercial for now.** Three downloaded parts do not allow commercial use: NVIDIA's nvdiffrast and nvdiffrec
-(NVIDIA Source Code License, research or evaluation only), BRIA's RMBG-2.0 (CC BY-NC 4.0), and the Meshy animation
-clips (the owner's own outputs only, not for redistribution). Until they are replaced, **E.Mesh as installed is for
-non-commercial use only**, whatever licence its own code has.
+**Non-commercial for now (the NVIDIA path).** Four downloaded parts do not allow commercial use: NVIDIA's nvdiffrast
+and nvdiffrec_render (NVIDIA Source Code License, research or evaluation only), cubvh bundled inside the cumesh wheel
+(NVIDIA's instant-ngp Source Code License at the pinned commit, non-commercial) and BRIA's RMBG-2.0 (CC BY-NC 4.0).
+The Meshy animation clips are the owner's own outputs only, not for redistribution. Until they are replaced, **E.Mesh as
+installed on an NVIDIA card is for non-commercial use only**, whatever licence its own code has.
+
+**The AMD path has none of them.** On a card from AMD's list (see [docs/amd.md](docs/amd.md)) setup installs neither
+nvdiffrast, nvdiffrec_render, cumesh (with its cubvh), flex_gemm nor o_voxel's compiled part: E.Mesh's own MIT code
+stands in for them (`backend/emesh/portable/`), and BiRefNet (MIT) replaces RMBG-2.0. Its parts are listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), "The AMD path".
 
 ## No internet while generating
 
