@@ -32,6 +32,23 @@ DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc
 # PCI vendor ids -> maker
 VENDORS = {"10de": "NVIDIA", "1002": "AMD", "1022": "AMD", "8086": "Intel", "5143": "Qualcomm", "1414": "Microsoft"}
 WMI_CAP_MB = 4095  # AdapterRAM is a uint32: 4 GB and more all read as about 4095 MB
+# The AMD path (hardware_spec.json gpu.amd): only the cards on AMD's own Windows list for PyTorch on ROCm make models.
+AMD = _SPEC["gpu"].get("amd") or {}
+AMD_CARDS = {c.lower() for c in AMD.get("cards", [])}
+
+
+def amd_key(name: str) -> str:
+    """A card's name as hardware_spec.json gpu.amd's match rule compares it: lower case, without "amd", "(tm)",
+    "(r)", "™", "®" and extra spaces ("AMD Radeon(TM) RX 9070 XT" -> "radeon rx 9070 xt")."""
+    low = (name or "").lower()
+    for mark in ("(tm)", "(r)", "™", "®"):
+        low = low.replace(mark, " ")
+    return " ".join(w for w in low.split() if w != "amd")
+
+
+def amd_listed(card: "GpuInfo") -> bool:
+    """An AMD card on AMD's Windows list (gpu.amd.cards): the AMD path can make models on it."""
+    return card.vendor.upper() == "AMD" and amd_key(card.name) in AMD_CARDS
 
 
 @dataclass
@@ -59,6 +76,7 @@ class EngineChoice:
     quality_default: str   # "fast" | "standard" | "high"
     low_vram: bool
     reason: str
+    backend: str = "cuda"  # "cuda" (NVIDIA, as before) or "rocm" (a card on AMD's list: the AMD path)
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -266,22 +284,48 @@ def detect(nvidia: Callable[[], list[GpuInfo]] = detect_nvidia,
     return merge(found, others)
 
 
+def amd_fits(card: GpuInfo, min_vram_mb: int = MIN_VRAM_MB) -> bool:
+    """A listed AMD card with enough memory. Every listed card has 8 GB or more, so WMI's capped figure (4 GB or
+    more) is enough for a listed one."""
+    return amd_listed(card) and (card.vram_capped or card.vram_total_mb >= min_vram_mb)
+
+
 def best_card(cards: list[GpuInfo], min_vram_mb: int = MIN_VRAM_MB) -> GpuInfo | None:
-    """The card E.Mesh would use: the biggest NVIDIA card with enough memory, else the biggest card of any maker
-    (an exact memory figure beats WMI's capped one)."""
+    """The card E.Mesh would use: the biggest NVIDIA card with enough memory, else the biggest AMD card on AMD's list
+    (gpu.amd), else the biggest card of any maker (an exact memory figure beats WMI's capped one)."""
     nvidia_fit = [c for c in cards if c.is_nvidia and not c.vram_capped and c.vram_total_mb >= min_vram_mb]
     if nvidia_fit:
         return max(nvidia_fit, key=lambda c: c.vram_total_mb)
+    amd_fit = [c for c in cards if amd_fits(c, min_vram_mb)]
+    if amd_fit:
+        return max(amd_fit, key=lambda c: (not c.vram_capped, c.vram_total_mb))
     if not cards:
         return None
     return max(cards, key=lambda c: (not c.vram_capped, c.vram_total_mb))
 
 
+def _tier(vram_mb: int) -> dict | None:
+    tier = None
+    for t in TIERS:
+        if vram_mb >= t["min_vram_mb"]:
+            tier = t
+    return tier
+
+
 def choose(cards: list[GpuInfo]) -> EngineChoice:
-    """The best image-to-3D model setting that fits the biggest NVIDIA card (tiers from hardware_spec.json).
-    TRELLIS.2 needs CUDA, so only NVIDIA cards count here."""
+    """The best image-to-3D model setting that fits the biggest NVIDIA card (tiers from hardware_spec.json), as
+    before. Only without an NVIDIA card big enough, a card on AMD's list (gpu.amd) is chosen: backend "rocm", the
+    AMD path (PyTorch for ROCm and E.Mesh's portable kernels)."""
     need = _SPEC["gpu"]["min_vram_words"]
     nvidia = [c for c in cards if c.is_nvidia]
+    amd = [c for c in cards if amd_fits(c)]
+    if amd and not any(_tier(c.vram_total_mb) for c in nvidia):
+        best = max(amd, key=lambda c: (not c.vram_capped, c.vram_total_mb))
+        # WMI's capped figure only says 4 GB or more: the smallest tier then (every listed card has at least 8 GB).
+        tier = TIERS[0] if best.vram_capped else _tier(best.vram_total_mb)
+        size = "8 GB or more" if best.vram_capped else f"{best.vram_total_mb / 1024:.1f} GB"
+        return EngineChoice("trellis2", tier["quality_default"], tier["low_vram"],
+                            f"{best.name} ({size}): {tier['note']}, on the AMD path (PyTorch for ROCm).", backend="rocm")
     if not nvidia:
         other = max(cards, key=lambda c: c.vram_total_mb) if cards else None
         has = f" This PC has the {other.name}." if other else ""

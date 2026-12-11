@@ -50,6 +50,14 @@ class Verdict:
     vendor: str | None = None
     makes_models: bool = False
     note: str = ""
+    # Added December 2026: how this PC makes models: "cuda" (an NVIDIA card), "rocm" (a card on AMD's list,
+    # hardware_spec.json gpu.amd: the AMD path) or None (it doesn't).
+    backend: str | None = None
+
+    @property
+    def python(self) -> str:
+        """The Python version this PC's install uses: 3.12 on the AMD path (AMD's PyTorch wheels), 3.11 otherwise."""
+        return str(SPEC["gpu"].get("amd", {}).get("python", "3.12")) if self.backend == "rocm" else "3.11"
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -185,7 +193,12 @@ def check(r: Reading) -> Verdict:
             note("gpu", False, f"the {best.name} has {gb:.0f} GB")
         else:
             note("gpu", True, f"the {best.name} has {gb:.0f} GB")
-        if not best.is_nvidia:
+        amd_path = gpu.amd_fits(best, g["min_vram_mb"])
+        if amd_path:
+            # AMD's own driver isn't read: Windows records its version in another numbering than Adrenalin's.
+            note("driver", None, f"not checked: needs {g['amd']['driver_words']}")
+            checks["driver"]["applies"] = False
+        elif not best.is_nvidia:
             note("driver", None, "only for NVIDIA cards")
             checks["driver"]["applies"] = False
         elif best.driver and _version(best.driver) < _version(g["min_driver"]):
@@ -196,6 +209,8 @@ def check(r: Reading) -> Verdict:
                  f"this one is {best.driver}" if best.driver else "couldn't read the driver version")
         if best.is_nvidia and not best.vram_capped and best.vram_total_mb >= g["min_vram_mb"]:
             tier = tier_for(best.vram_total_mb)
+        elif amd_path:  # every listed card has 8 GB or more: WMI's capped figure gets the smallest tier
+            tier = tier_for(g["min_vram_mb"] if best.vram_capped else best.vram_total_mb)
 
     if r.ram_total_mb is None or r.ram_total_mb < ram["min_total_mb"]:
         has = f"this PC has {r.ram_total_mb / 1024:.0f} GB" if r.ram_total_mb else "couldn't read how much this PC has"
@@ -220,15 +235,18 @@ def check(r: Reading) -> Verdict:
     card = best.name if best else None
     makes = bool(ok and tier)
     maker_note = "" if makes or not best or best.is_nvidia else g.get("make_note", "")
+    backend = ("cuda" if best.is_nvidia else "rocm") if makes and best else None
     if ok:
         how = (f"{tier['note']}." if tier else maker_note
                or "Setup reads the graphics card's exact memory before it downloads anything.")
-        summary = (f"This PC can run E.Mesh: {card} ({best.vram_total_mb / 1024:.0f} GB), "
-                   f"{r.ram_total_mb / 1024:.0f} GB RAM. {how}")
+        size = "8 GB or more" if backend == "rocm" and best.vram_capped else f"{best.vram_total_mb / 1024:.0f} GB"
+        if backend == "rocm":
+            how = f"{how} On the AMD path (PyTorch for ROCm); it needs {g['amd']['driver_words']}."
+        summary = f"This PC can run E.Mesh: {card} ({size}), {r.ram_total_mb / 1024:.0f} GB RAM. {how}"
     else:
         summary = "This PC can't run E.Mesh: it needs " + "; ".join(problems) + "."
     return Verdict(ok=ok, problems=problems, tier=tier if ok else None, card=card, summary=summary, checks=checks,
-                   vendor=best.vendor if best else None, makes_models=makes, note=maker_note)
+                   vendor=best.vendor if best else None, makes_models=makes, note=maker_note, backend=backend)
 
 
 def check_this_pc(models_dir: Path | None = None) -> Verdict:

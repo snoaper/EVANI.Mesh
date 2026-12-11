@@ -13,6 +13,11 @@ It reads one JSON command per line on stdin and answers with JSON lines on stdou
 
 It runs with the weights folder as its working folder (TRELLIS.2 looks for MODELS/dinov3 and
 MODELS/RMBG-2.0 there) and with the Hugging Face hub switched to offline: nothing is downloaded here.
+
+On the AMD path (emesh.portable.wanted(): an install whose backend is "rocm", PyTorch for ROCm, or EMESH_KERNELS=portable
+to run that path on an NVIDIA card for testing) the native NVIDIA-only packages are replaced by E.Mesh's own portable
+stand-ins before TRELLIS.2 is imported, the background remover is BiRefNet (MIT) instead of RMBG-2.0, and the weights
+are streamed from their files per stage (emesh.portable.streaming). The NVIDIA path is unchanged.
 """
 from __future__ import annotations
 
@@ -184,26 +189,41 @@ def _apply_windows_patches() -> None:
 
 
 class Engine:
-    def __init__(self, hf_repo: str):
+    def __init__(self, hf_repo: str, trellis_dir: str = ""):
         self.hf_repo = hf_repo
+        self.trellis_dir = trellis_dir
         self.pipeline = None
+        self.portable = False
+        self.streaming = False
 
     def load(self) -> None:
         if self.pipeline is not None:
             return
-        # The weights folder (this process's working folder) must still hold the pinned files: RMBG-2.0's birefnet.py
-        # runs with trust_remote_code, so its code and configs are re-checked on every load (weights.check_at_load).
+        # The weights folder (this process's working folder) must still hold the pinned files: RMBG-2.0's (or on the
+        # AMD path BiRefNet's) birefnet.py runs with trust_remote_code, so its code and configs are re-checked on every
+        # load (weights.check_at_load).
         backend = str(Path(__file__).resolve().parents[2])
         if backend not in sys.path:
             sys.path.append(backend)
-        from emesh import weights
-        weights.check_at_load(os.getcwd())
-        _apply_windows_patches()
+        from emesh import portable, weights
+        self.portable = portable.wanted()
+        weights.check_at_load(os.getcwd(), backend="rocm" if self.portable else "cuda")
+        if self.portable:
+            portable.install(Path(self.trellis_dir) / "o-voxel")
+        else:
+            _apply_windows_patches()
         import torch
         if not torch.cuda.is_available():
-            raise RuntimeError("PyTorch sees no NVIDIA graphics card.")
+            raise RuntimeError("PyTorch sees no graphics card it can use." if self.portable else
+                               "PyTorch sees no NVIDIA graphics card.")
         from trellis2.pipelines import Trellis2ImageTo3DPipeline
         from trellis2.pipelines import samplers
+        if self.portable:
+            from emesh.portable import rembg, streaming
+            rembg.use_birefnet(os.getcwd())
+            self.streaming = streaming.wanted()
+            if self.streaming:
+                streaming.enable()
         t0 = time.time()
         pipeline = Trellis2ImageTo3DPipeline.from_pretrained(self.hf_repo)
         pipeline.low_vram = True
@@ -213,13 +233,13 @@ class Engine:
         print(f"[worker] pipeline loaded in {time.time() - t0:.1f}s")
 
     def generate(self, cmd: dict) -> dict:
+        t0 = time.time()
+        PROGRESS.at(0, 0.0)
+        self.load()  # first: on the AMD path it puts the portable stand-ins in place before o_voxel is imported
         import torch
         import o_voxel
         from PIL import Image
 
-        t0 = time.time()
-        PROGRESS.at(0, 0.0)
-        self.load()
         p = self.pipeline
         quality = cmd.get("quality", "standard")
         ptype, ss_steps, shape_steps, tex_steps = QUALITY.get(quality, QUALITY["standard"])
@@ -283,6 +303,7 @@ class Engine:
         torch.cuda.synchronize()
         return {"event": "done", "glb": glb_path, "seconds": round(time.time() - t0, 1),
                 "views": len(prepared_all), "grid": int(res), "pipeline": ptype,
+                "kernels": "portable" if self.portable else "native", "streaming": self.streaming,
                 "peak_vram_mb": int(torch.cuda.max_memory_allocated() / 2**20),
                 "network_blocked": list(BLOCKED), "offline": os.environ.get("HF_HUB_OFFLINE") == "1"}
 
@@ -293,7 +314,7 @@ def main() -> None:
     # The TRELLIS.2 code goes first: this folder (on the path as the script's own, for trellis2_multi.py)
     # also holds E.Mesh's trellis2.py, which must not hide the real trellis2 package.
     sys.path.insert(0, trellis_dir)
-    engine = Engine(hf_repo)
+    engine = Engine(hf_repo, trellis_dir)
     send({"event": "ready"})
     for line in sys.stdin:
         line = line.strip()

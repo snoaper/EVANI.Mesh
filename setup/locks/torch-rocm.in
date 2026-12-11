@@ -1,0 +1,9 @@
+# PyTorch 2.9.1 for ROCm 7.2.1 on Windows (Python 3.12), the AMD path: AMD's own wheels from repo.radeon.com
+# (rocm-rel-7.2.1, the set AMD's Windows install guide names). AMD publishes no hashes, so torch-rocm.lock's were taken
+# by streaming each file from AMD's site and hashing it, nothing installed (docs/amd.md, "Moving a pin").
+# rocm (AMD's 16 KB rocm_sdk loader, a source archive only) is not here: setup repacks it (setup/rocm_wheel.py).
+# No torchaudio (E.Mesh doesn't use it) and no xformers or triton (NVIDIA only; attention runs on PyTorch's own sdpa).
+torch @ https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torch-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl
+torchvision @ https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchvision-0.24.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl
+rocm-sdk-core @ https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_core-7.2.1-py3-none-win_amd64.whl
+rocm-sdk-libraries-custom @ https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_libraries_custom-7.2.1-py3-none-win_amd64.whl

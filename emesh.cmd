@@ -106,11 +106,14 @@ if not defined CHECKPY (
 )
 %CHECKPY% "%ROOT%setup\hwcheck.py" %ARGS%
 if errorlevel 1 exit /b %ERRORLEVEL%
+rem The .venv's Python: 3.11, or 3.12 on the AMD path (a card on AMD's list: AMD's PyTorch for Windows is built for it).
+set "PYVER=3.11"
+for /f "delims=" %%V in ('call %CHECKPY% "%ROOT%setup\hwcheck.py" --python %ARGS%') do set "PYVER=%%V"
 if not exist "%PY%" (
   if defined UVOK (
-    "%ROOT%vendor\uv\uv.exe" venv --python 3.11 --managed-python "%ROOT%.venv" || exit /b 1
+    "%ROOT%vendor\uv\uv.exe" venv --python %PYVER% --managed-python "%ROOT%.venv" || exit /b 1
   ) else (
-    py -3.11 -m venv "%ROOT%.venv" || exit /b 1
+    py -%PYVER% -m venv "%ROOT%.venv" || exit /b 1
   )
 )
 if exist "%ROOT%vendor\uv\uv.exe" if not defined UVOK (

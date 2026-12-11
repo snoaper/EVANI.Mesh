@@ -43,7 +43,7 @@ NEW_GROUP = 0x00000200
 BREAKAWAY = 0x01000000
 INSTALL_STEPS = [            # (share of the bar, words): what setup does, in order
     (2, "Checking this PC"),
-    (6, "Getting Python 3.11"),
+    (6, "Getting Python"),
     (4, "Getting the TRELLIS.2 code"),
     (30, "Installing the Python packages"),
     (45, "Downloading the model weights"),
@@ -478,12 +478,13 @@ def install(port: int | None = None, worker: list[str] | None = None) -> dict:
     return status(s.port)
 
 
-def _find_python311() -> list[str] | None:
-    """A Python 3.11 on PATH: only when E.Mesh's pinned uv can't be had (uv's own Python is preferred)."""
-    if sys.version_info[:2] == (3, 11):
+def _find_python311(version: str = "3.11") -> list[str] | None:
+    """A Python 3.11 (3.12 on the AMD path) on PATH: only when E.Mesh's pinned uv can't be had (uv's own Python is
+    preferred)."""
+    if f"{sys.version_info[0]}.{sys.version_info[1]}" == version:
         return [sys.executable]
     try:
-        r = subprocess.run(["py", "-3.11", "-c", "import sys; print(sys.executable)"], capture_output=True, text=True,
+        r = subprocess.run(["py", f"-{version}", "-c", "import sys; print(sys.executable)"], capture_output=True, text=True,
                            timeout=120, creationflags=NO_WINDOW if WIN else 0)
         if r.returncode == 0 and r.stdout.strip():
             return [r.stdout.strip().splitlines()[-1]]
@@ -545,21 +546,23 @@ def _install_worker() -> int:
         print(verdict.message(), flush=True)
         if not verdict.ok:
             return finish("cant-run", verdict.message(), 3)
-        step(2)
-        # Python 3.11 from E.Mesh's pinned uv (checked before use); a Python on PATH only when uv can't be downloaded.
+        step(2, f" {verdict.python}")
+        # Python 3.11 (3.12 on the AMD path: AMD's PyTorch is built for it) from E.Mesh's pinned uv (checked before
+        # use); a Python on PATH only when uv can't be downloaded.
+        pyver = verdict.python
         uv: Path | None = None
         try:
             uv = _get_uv()
         except OSError as e:
-            print(f"[install] uv could not be downloaded ({e}); trying a Python 3.11 on this PC.", flush=True)
+            print(f"[install] uv could not be downloaded ({e}); trying a Python {pyver} on this PC.", flush=True)
         if not VENV_PY.exists():
             if uv:
-                subprocess.run([str(uv), "venv", "--python", "3.11", "--managed-python", str(REPO / ".venv")], check=True,
+                subprocess.run([str(uv), "venv", "--python", pyver, "--managed-python", str(REPO / ".venv")], check=True,
                                creationflags=NO_WINDOW if WIN else 0)
             else:
-                py = _find_python311()
+                py = _find_python311(pyver)
                 if not py:
-                    return finish("install-failed", "E.Mesh could not get Python 3.11. Check the internet connection "
+                    return finish("install-failed", f"E.Mesh could not get Python {pyver}. Check the internet connection "
                                   "and try again.", 1)
                 subprocess.run(py + ["-m", "venv", str(REPO / ".venv")], check=True, creationflags=NO_WINDOW if WIN else 0)
         env = os.environ.copy()

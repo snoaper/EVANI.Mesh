@@ -55,6 +55,26 @@ HF_REVISIONS = {
     "microsoft/TRELLIS-image-large": "25e0d31ffbebe4b5a97464dd851910efc3002d96",
 }
 
+# The AMD path's own model (setup's step_amd_models, weights_manifest.json "amd"): BiRefNet by ZhengPeng7 (MIT), the
+# background remover TRELLIS.2's code was written for, in place of RMBG-2.0 (CC BY-NC 4.0), which the AMD path never
+# downloads. Its birefnet.py runs with trust_remote_code, so like RMBG-2.0's it is hashed before every load.
+AMD_HF_REVISIONS = {
+    "ZhengPeng7/BiRefNet": "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4",
+}
+AMD_HF_FILES = {
+    "ZhengPeng7/BiRefNet": ("BiRefNet_config.py", "README.md", "birefnet.py", "config.json", "model.safetensors"),
+}
+AMD_WITHOUT_ZIPS = ("RMBG-2.0",)
+
+# The AMD path's PyTorch comes from AMD's own repository (setup/locks/torch-rocm.lock holds the wheels and their hashes).
+# AMD publishes its small "rocm" loader package only as a source archive: setup downloads it (checked against
+# ROCM_SDIST_SHA256), repacks its four Python files into a wheel without running anything (setup/rocm_wheel.py, the same
+# bytes on every PC) and installs that only when it matches ROCM_WHEEL_SHA256.
+ROCM_BASE = "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/"
+ROCM_SDIST_URL = ROCM_BASE + "rocm-7.2.1.tar.gz"
+ROCM_SDIST_SHA256 = "9084902eaa69213a00a90784ad89e6e5fe73c702df0cc6cc3a70d777c7a6142b"
+ROCM_WHEEL_SHA256 = "a086600de941821484721c9ccbb3e52882803f428bbd4b28a36ca0671c1539d6"
+
 # The TRELLIS.2 build's own wheels (vendor/trellis2/whl, from the pinned git commit): checked before each install.
 TRELLIS2_WHEELS = {
     "cumesh-0.0.1-cp311-cp311-win_amd64.whl": "fcd7a526cbdb07973b959dce7f97821897c74e174d85e0b24923bbbd7d026f33",

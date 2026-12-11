@@ -38,6 +38,14 @@ PYPI_INDEX = "https://pypi.org/simple"
 LOCKS = REPO / "setup" / "locks"
 TORCH_LOCK = LOCKS / "torch.lock"
 PACKAGES_LOCK = LOCKS / "requirements.lock"
+# The AMD path (a card on AMD's list, hardware_spec.json gpu.amd; backend "rocm"), Python 3.12: torch-rocm.lock is
+# PyTorch for ROCm from AMD's own repository (direct addresses with their hashes, no index), requirements-rocm.lock the
+# PyPI packages without the NVIDIA-only ones, plus AMD's rocm loader repacked by rocm_wheel.py (docs/amd.md).
+ROCM_TORCH_LOCK = LOCKS / "torch-rocm.lock"
+ROCM_PACKAGES_LOCK = LOCKS / "requirements-rocm.lock"
+# Of the TRELLIS.2 build's own wheels the AMD path installs only these (the rest are NVIDIA-only; E.Mesh's portable
+# kernels stand in for them, and o_voxel's Python source is read from the TRELLIS.2 code).
+ROCM_TRELLIS2_WHEELS = ("utils3d-0.0.2-py3-none-any.whl",)
 
 # Downloads and their SHA-256s: backend/emesh/pins.py.
 RTMPOSE_URL = pins.RTMPOSE_URL
@@ -177,6 +185,7 @@ def step_gpu() -> gpu.EngineChoice:
         "engine": choice.engine,
         "quality_default": choice.quality_default,
         "machine": {"cards": [c.__dict__ for c in cards], "choice": choice.as_dict(), "checked_at": time.time()},
+        "backend": choice.backend,
     })
     return choice
 
@@ -199,6 +208,9 @@ def step_trellis_code(settings: config.Settings) -> None:
 
 
 def step_packages(settings: config.Settings, choice: gpu.EngineChoice) -> None:
+    if choice is not None and choice.backend == "rocm":
+        step_packages_rocm(settings)
+        return
     say("Installing PyTorch 2.8.0 for CUDA 12.8 and xformers (about 3.4 GB), each file checked against its hash...")
     install_lock(TORCH_LOCK, TORCH_INDEX)
     say("Installing the pinned packages, each file checked against its hash...")
@@ -211,6 +223,46 @@ def step_packages(settings: config.Settings, choice: gpu.EngineChoice) -> None:
         todo[whl] = pins.TRELLIS2_WHEELS[whl.name]
     if todo:
         install_wheels(todo)
+
+
+def step_packages_rocm(settings: config.Settings) -> None:
+    """The AMD path's packages: PyTorch for ROCm from AMD's repository (no index: only the four addresses in the lock),
+    AMD's rocm loader repacked into a wheel and checked against its pin, the PyPI packages, and of the TRELLIS.2 build's
+    wheels only the ones that aren't NVIDIA-only. Every file hashed, binary-only, as on the NVIDIA path."""
+    say("Installing PyTorch 2.9.1 for AMD graphics cards (ROCm 7.2.1, about 2 GB from AMD's site), each file checked "
+        "against its hash...")
+    pip_install(["-r", str(ROCM_TORCH_LOCK), "--no-index"])
+    install_wheels({rocm_loader_wheel(settings): pins.ROCM_WHEEL_SHA256})
+    say("Installing the pinned packages, each file checked against its hash...")
+    install_lock(ROCM_PACKAGES_LOCK, PYPI_INDEX)
+    todo = {}
+    for whl in trellis_wheels(settings):
+        if whl.name not in ROCM_TRELLIS2_WHEELS:
+            continue
+        name = whl.name.split("-")[0].replace("_", "-")
+        if installed(name) and installed(name) in whl.name:
+            continue
+        todo[whl] = pins.TRELLIS2_WHEELS[whl.name]
+    if todo:
+        install_wheels(todo)
+
+
+def rocm_loader_wheel(settings: config.Settings) -> Path:
+    """AMD's rocm package as a wheel: its source archive downloaded and checked (pins.ROCM_SDIST_SHA256), its Python files
+    repacked without running anything (rocm_wheel.py), the wheel checked against pins.ROCM_WHEEL_SHA256."""
+    if str(REPO / "setup") not in sys.path:
+        sys.path.insert(0, str(REPO / "setup"))
+    import rocm_wheel
+    work = settings.vendor_dir / "rocm-loader"
+    shutil.rmtree(work, ignore_errors=True)
+    sdist = fetch_checked([pins.ROCM_SDIST_URL], work / "download" / "rocm-7.2.1.tar.gz", pins.ROCM_SDIST_SHA256,
+                          "AMD's rocm package")
+    whl = rocm_wheel.build(sdist, work / "wheel")
+    try:
+        pins.check_file(whl, pins.ROCM_WHEEL_SHA256, whl.name)
+    except pins.HashMismatch as e:
+        raise SystemExit(f"[setup] {e}") from None
+    return whl
 
 
 def trellis_wheels(settings: config.Settings) -> list[Path]:
@@ -248,7 +300,10 @@ def unzip(zip_path: Path, dest: Path) -> None:
 def step_extra_models(settings: config.Settings) -> None:
     root = settings.extra_models_dir
     root.mkdir(parents=True, exist_ok=True)
+    skip = pins.AMD_WITHOUT_ZIPS if weights.active_backend() == "rocm" else ()
     for name, pin in EXTRA_MODELS.items():
+        if name in skip:  # the AMD path never downloads RMBG-2.0 (CC BY-NC 4.0): BiRefNet (MIT) stands in for it
+            continue
         if weights.zip_complete(settings.models_dir, name):
             say(f"{name} already downloaded.")
             continue
@@ -303,12 +358,30 @@ for repo in sorted(used):
 """
 
 
+# The AMD path's own model (BiRefNet): exactly the files pins.AMD_HF_FILES names, at pins.AMD_HF_REVISIONS. Nothing is
+# loaded here; check_weights hashes every one (birefnet.py included) before anything runs it.
+AMD_HF_SCRIPT = r"""
+import json, sys
+from huggingface_hub import hf_hub_download
+for repo, (revision, names) in json.loads(sys.argv[1]).items():
+    for name in names:
+        hf_hub_download(repo, name, revision=revision)
+        print("ok", repo, name, revision[:12], flush=True)
+"""
+
+
 def step_weights(settings: config.Settings) -> None:
     settings.hf_home.mkdir(parents=True, exist_ok=True)
     say(f"Downloading TRELLIS.2-4B weights into {settings.models_dir} (about 14 GB on first run)...")
     pipeline_sha = weights.manifest()["hf"][config.TRELLIS2_HF_REPO]["files"]["pipeline.json"]["sha256"]
     run([sys.executable, "-c", HF_SCRIPT, config.TRELLIS2_HF_REPO, json.dumps(pins.HF_REVISIONS), pipeline_sha],
         env={"HF_HOME": str(settings.hf_home), "HF_HUB_DISABLE_SYMLINKS_WARNING": "1", "HF_HUB_DISABLE_TELEMETRY": "1"})
+    if weights.active_backend() == "rocm":
+        say("Downloading BiRefNet (MIT, about 450 MB), the AMD path's background remover...")
+        files = {repo: [rev, list(pins.AMD_HF_FILES[repo])] for repo, rev in pins.AMD_HF_REVISIONS.items()}
+        run([sys.executable, "-c", AMD_HF_SCRIPT, json.dumps(files)],
+            env={"HF_HOME": str(settings.hf_home), "HF_HUB_DISABLE_SYMLINKS_WARNING": "1",
+                 "HF_HUB_DISABLE_TELEMETRY": "1"})
     step_extra_models(settings)
     step_pose_model(settings)
     check_weights(settings)
@@ -391,6 +464,29 @@ def step_blender(settings: config.Settings) -> None:
     say(f"Blender ready: {dest / 'blender.exe'}")
 
 
+# The AMD path's check: E.Mesh's portable kernels go in place first (nvdiffrast, flex_gemm, cumesh and o_voxel's compiled
+# half are not installed there), then the same imports.
+VERIFY_ROCM = r"""
+import os, sys, importlib, warnings
+warnings.simplefilter("ignore")
+sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, sys.argv[2])
+failed = False
+from emesh import portable
+portable.install(os.path.join(sys.argv[1], "o-voxel"))
+import torch
+print(f"PyTorch {torch.__version__}, HIP {torch.version.hip}, card: {torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none'}")
+for mod in ("trellis2.pipelines.trellis2_image_to_3d", "o_voxel.postprocess", "fast_simplification", "xatlas", "fastapi",
+            "uvicorn", "trimesh"):
+    try:
+        importlib.import_module(mod)
+        print("[OK]", mod)
+    except Exception as e:
+        print("[ERROR]", mod, type(e).__name__, e)
+        failed = True
+sys.exit(1 if failed or not torch.cuda.is_available() or not torch.version.hip else 0)
+"""
+
 VERIFY = r"""
 import os, sys, importlib, warnings
 warnings.simplefilter("ignore")
@@ -410,6 +506,10 @@ sys.exit(1 if failed or not torch.cuda.is_available() else 0)
 
 
 def step_verify(settings: config.Settings) -> bool:
+    if weights.active_backend() == "rocm":
+        r = subprocess.run([sys.executable, "-c", VERIFY_ROCM, str(settings.trellis_dir), str(REPO / "backend")],
+                           creationflags=NO_WINDOW, env={**os.environ, "OPENCV_IO_ENABLE_OPENEXR": "1"})
+        return r.returncode == 0
     r = subprocess.run([sys.executable, "-c", VERIFY, str(settings.trellis_dir)], creationflags=NO_WINDOW,
                        env={**os.environ, "OPENCV_IO_ENABLE_OPENEXR": "1"})
     return r.returncode == 0
@@ -431,12 +531,19 @@ def main() -> None:
 
     if args.models_dir:
         config.write_local({"models_dir": str(Path(args.models_dir).resolve())})
-    if sys.version_info[:2] != (3, 11):
+    if verdict.backend == "rocm":
+        if sys.version_info[:2] != (3, 12):
+            raise SystemExit(f"[setup] Needs Python 3.12 (AMD's PyTorch for Windows is built for it); this is "
+                             f"{sys.version.split()[0]}.")
+    elif sys.version_info[:2] != (3, 11):
         raise SystemExit(f"[setup] Needs Python 3.11 (the TRELLIS.2 wheels are built for it); this is {sys.version.split()[0]}.")
 
     choice = step_gpu()
     if args.check:
         return
+    # Not finished until the last check below passes: a run stopped part-way (say after a model file was downloaded but
+    # before it was checked) must not leave an earlier run's "finished" behind for the server to trust (review m8).
+    config.write_local({"setup_done": False})
     if choice.engine == "none":
         raise SystemExit("[setup] " + choice.reason)
     settings = config.load()

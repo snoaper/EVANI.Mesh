@@ -14,6 +14,9 @@ What it does, and nothing else:
   names.
 - dinov3, RMBG-2.0 and RTMPose: downloads each pinned zip fresh into the work folder (checked against pins.py while it
   streams), then hashes every file inside it, read straight out of the zip. Nothing is unpacked and nothing is run.
+- The AMD path's own model ("amd": pins.AMD_HF_REVISIONS and AMD_HF_FILES, BiRefNet): the same way as the Hugging Face
+  files above, plus the zips it leaves out (pins.AMD_WITHOUT_ZIPS). --amd-only refreshes just that section of the
+  existing manifest (the rest is kept byte for byte).
 - --check-local: hashes the same files in an existing weights folder (read only) and stops if any differs.
 
 Standard library only. Nothing from the work folder is ever imported or run.
@@ -111,6 +114,24 @@ def hf_section(work: Path) -> dict:
             for repo in pins.HF_REVISIONS}
 
 
+def amd_section(work: Path) -> dict:
+    """The AMD path's own Hugging Face files (pins.AMD_HF_FILES at pins.AMD_HF_REVISIONS) and the zips it leaves out."""
+    hf = {}
+    for repo, rev in pins.AMD_HF_REVISIONS.items():
+        t = tree(repo, rev)
+        files = {}
+        for path in pins.AMD_HF_FILES[repo]:
+            e = t[path]
+            if e.get("lfs"):
+                files[path] = {"size": e["lfs"]["size"], "sha256": e["lfs"]["oid"]}
+            else:
+                data = fetch_small(repo, rev, path, e, work)
+                files[path] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        hf[repo] = {"revision": rev, "files": dict(sorted(files.items()))}
+    return {"about": "The AMD path (backend rocm): these repos are added and these zips left out.",
+            "hf": hf, "without_zips": list(pins.AMD_WITHOUT_ZIPS)}
+
+
 def zip_files(zip_path: Path) -> dict[str, dict]:
     """size and SHA-256 of every file inside the zip, read from the zip itself (nothing is unpacked)."""
     out: dict[str, dict] = {}
@@ -168,21 +189,28 @@ def main() -> None:
     ap.add_argument("--work", required=True, help="an empty folder for the fresh downloads")
     ap.add_argument("--check-local", help="a weights folder to check against the new manifest (read only)")
     ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--amd-only", action="store_true", help="refresh only the AMD path's section of the manifest")
     args = ap.parse_args()
     work = Path(args.work).resolve()
     if work.exists() and any(work.iterdir()):
         raise SystemExit(f"{work} is not empty")
     work.mkdir(parents=True, exist_ok=True)
-    manifest = {
-        "about": "SHA-256 of every weights file setup puts in place, from the pinned revisions and zips in pins.py. "
-                 "Made by setup/make_weights_manifest.py; never edit by hand.",
-        "hf": hf_section(work),
-        "zips": zips_section(work),
-    }
+    if args.amd_only:
+        manifest = json.loads(Path(args.out).read_text(encoding="utf-8"))
+        manifest["amd"] = amd_section(work)
+    else:
+        manifest = {
+            "about": "SHA-256 of every weights file setup puts in place, from the pinned revisions and zips in pins.py. "
+                     "Made by setup/make_weights_manifest.py; never edit by hand.",
+            "hf": hf_section(work),
+            "zips": zips_section(work),
+            "amd": amd_section(work),
+        }
     if args.check_local:
         check_local(manifest, Path(args.check_local).resolve())
     Path(args.out).write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
     n = sum(len(s["files"]) for s in manifest["hf"].values()) + sum(len(s["files"]) for s in manifest["zips"].values())
+    n += sum(len(s["files"]) for s in manifest["amd"]["hf"].values())
     say(f"Wrote {args.out}: {n} files.")
 
 

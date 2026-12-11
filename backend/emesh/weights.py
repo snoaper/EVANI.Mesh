@@ -83,23 +83,45 @@ def snapshot_rel(repo: str, revision: str) -> str:
     return f"hf/hub/models--{repo.replace('/', '--')}/snapshots/{revision}"
 
 
-def entries(man: dict | None = None) -> list[Entry]:
-    """Every file of a complete weights folder, as paths inside it."""
-    man = man or manifest()
+def active_backend() -> str:
+    """Which set of weights this install uses: "cuda" (the NVIDIA path, the default) or "rocm" (the AMD path, which
+    swaps RMBG-2.0 for BiRefNet). EMESH_BACKEND, else the "backend" setup wrote into emesh.local.json."""
+    value = os.environ.get("EMESH_BACKEND")
+    if not value:
+        from emesh import config
+        value = config.read_local().get("backend")
+    return "rocm" if str(value or "").strip().lower() == "rocm" else "cuda"
+
+
+def _sections(man: dict, backend: str | None) -> tuple[dict, dict]:
+    """The manifest's Hugging Face repos and zips for one backend. The "amd" section adds its own repos (BiRefNet) and
+    names the zips the AMD path doesn't use (RMBG-2.0); the NVIDIA path reads "hf" and "zips" exactly as before."""
+    hf, zips = dict(man["hf"]), dict(man["zips"])
+    if (backend or active_backend()) == "rocm":
+        amd = man.get("amd") or {}
+        hf.update(amd.get("hf") or {})
+        for name in amd.get("without_zips") or ():
+            zips.pop(name, None)
+    return hf, zips
+
+
+def entries(man: dict | None = None, backend: str | None = None) -> list[Entry]:
+    """Every file of a complete weights folder, as paths inside it (for this install's backend unless one is named)."""
+    hf, zips = _sections(man or manifest(), backend)
     out = []
-    for repo, sec in man["hf"].items():
+    for repo, sec in hf.items():
         base = snapshot_rel(repo, sec["revision"])
         out += [Entry(f"{base}/{rel}", f["size"], f["sha256"]) for rel, f in sec["files"].items()]
-    for sec in man["zips"].values():
+    for sec in zips.values():
         out += [Entry(f"{sec['dest']}/{rel}", f["size"], f["sha256"]) for rel, f in sec["files"].items()]
     return out
 
 
-def model_folders(man: dict | None = None) -> list[str]:
+def model_folders(man: dict | None = None, backend: str | None = None) -> list[str]:
     """The folders a donor must hold no unlisted code in: each pinned snapshot and each zip's top folder."""
-    man = man or manifest()
-    out = [snapshot_rel(repo, sec["revision"]) for repo, sec in man["hf"].items()]
-    for sec in man["zips"].values():
+    hf, zips = _sections(man or manifest(), backend)
+    out = [snapshot_rel(repo, sec["revision"]) for repo, sec in hf.items()]
+    for sec in zips.values():
         tops = {rel.split("/")[0] for rel in sec["files"]}
         out += [f"{sec['dest']}/{t}" for t in sorted(tops)]
     return out
@@ -188,10 +210,10 @@ def hash_file(path: Path, say=_quiet, label: str = "") -> str:
 
 # ---------------------------------------------------------------- checking and taking up a donor
 
-def _extras(donor: Path, listed: set[str]) -> list[str]:
+def _extras(donor: Path, listed: set[str], backend: str | None = None) -> list[str]:
     """Code-like files in the donor's model folders that the manifest doesn't list."""
     bad = []
-    for folder in model_folders():
+    for folder in model_folders(backend=backend):
         base = donor / folder
         if not base.is_dir():
             continue
@@ -416,18 +438,18 @@ def check_downloaded(models_dir: Path | str, say=_quiet) -> int:
     return hashed
 
 
-def check_at_load(models_dir: Path | str) -> None:
+def check_at_load(models_dir: Path | str, backend: str | None = None) -> None:
     """Run before the model loads: every code and config file the manifest lists that this weights folder holds must
     match, no unlisted code file may sit in a model folder, and every hard-linked file still shared with a donor is hashed
     again (see _linked_file_trusted). Raises WeightsNotTrusted otherwise."""
     root = Path(models_dir)
-    listed = {e.rel for e in entries()}
-    extra = [rel for rel in _extras(root, listed)]
+    listed = {e.rel for e in entries(backend=backend)}
+    extra = [rel for rel in _extras(root, listed, backend)]
     if extra:
         raise WeightsNotTrusted(f"E.Mesh's weights folder has code files it doesn't ship: {', '.join(extra[:5])}. "
                                 "Delete them, or run E.Mesh's setup again.")
     check = CheckFile(root)
-    for e in entries():
+    for e in entries(backend=backend):
         p = root / e.rel
         if e.rel.lower().endswith(ALWAYS_HASH):
             if p.is_file() and pins.sha256_file(p) != e.sha256:

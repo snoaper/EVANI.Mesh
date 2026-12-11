@@ -24,6 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--models-dir", help="where the model weights will go (its drive needs the room)")
     ap.add_argument("--json", action="store_true", help="print the reading and verdict as JSON")
+    ap.add_argument("--python", action="store_true", help="print only the Python version the install uses")
     args, _ = ap.parse_known_args(argv)
     models_dir = Path(args.models_dir) if args.models_dir else None
     if models_dir is None:
@@ -34,6 +35,9 @@ def main(argv: list[str] | None = None) -> int:
             models_dir = REPO / "models"
     reading = hardware.read(models_dir)
     verdict = hardware.check(reading)
+    if args.python:
+        print(verdict.python)
+        return 0
     if args.json:
         print(json.dumps({"reading": {**reading.__dict__, "cards": [c.__dict__ for c in reading.cards]},
                           "verdict": verdict.as_dict()}, indent=1))

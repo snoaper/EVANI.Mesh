@@ -20,7 +20,8 @@ The picture itself is sharp and right. After the bake, this step:
 Only the textures inside the GLB change; the mesh, skeleton and clips stay byte for byte, so a rigged copy
 gets the same textures. A model whose outline doesn't fit the picture well is left as it was.
 
-Needs an NVIDIA card (nvdiffrast, the rasteriser TRELLIS.2 itself bakes with); about 10-20 s.
+Needs the graphics card E.Mesh makes models on: nvdiffrast (the rasteriser TRELLIS.2 itself bakes with) on an
+NVIDIA card, E.Mesh's own PyTorch rasteriser (emesh.portable.raster) on the AMD path; about 10-20 s.
 
     python -m emesh.projection <prepared.png> <model.glb> [<rigged.glb> ...] [--base-from <glb>] [--debug <dir>]
 """
@@ -218,8 +219,12 @@ class Camera:
 
 class Renderer:
     def __init__(self, P, F):
-        import nvdiffrast.torch as dr
         import torch
+        from . import portable
+        if portable.wanted():  # the AMD path: E.Mesh's own rasteriser, same conventions as nvdiffrast
+            from .portable import raster as dr
+        else:
+            import nvdiffrast.torch as dr
         self.dr, self.torch = dr, torch
         self.dev = torch.device("cuda")
         self.ctx = dr.RasterizeCudaContext(device=self.dev)
@@ -474,7 +479,7 @@ def project(picture: Path, glb: Path, base_from: Path | None = None, debug: Path
 
     t0 = time.time()
     if not torch.cuda.is_available():
-        return {"applied": False, "reason": "no NVIDIA card for the projection"}
+        return {"applied": False, "reason": "no graphics card for the projection"}
     model = load_model(glb)
     if (model["extras"] or {}).get("emesh_projection"):
         return {"applied": False, "reason": "already projected"}
