@@ -14,7 +14,7 @@ In Codex, ask “Open Scout's animation templates.” The equivalent local comma
 
 | Collection | Contents |
 | --- | --- |
-| Evani | Five sample motions and three fitted interactions for stair climbing, opening a room door and opening a car door |
+| Evani | Five sample motions, a fitted Friendly wave and three interactions for stair climbing, opening a room door and opening a car door |
 | Quaternius | 202 motions derived from the [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) and [Universal Animation Library 2](https://quaternius.com/packs/universalanimationlibrary2.html). Both source packs carry the [CC0 dedication](https://creativecommons.org/publicdomain/zero/1.0/). |
 | Local library | Compatible biped clips already on this computer in an EVANI.Mesh-format collection |
 | My templates | Clips you have saved for reuse on this computer |

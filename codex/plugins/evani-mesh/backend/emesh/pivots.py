@@ -124,10 +124,12 @@ def relocate(path:Path,out:Path,changes,*,presets=False):
     if presets:
         from .biped import Biped
         from .templates import load
-        for i,name in enumerate(("Idle","Jump","Walk","Wave")):
+        for i,name in enumerate(("Idle","Jump","Walk")):
             actor=Biped(Rig(out))
             times,pose,changed=actor.fit(load(f"evani-{i}"))
             actor.rig.write_pose(out,name,None,times,pose,changed)
+        from .greeting import add_starter
+        add_starter(out)
     fresh=Rig(out)
     error=max(float(np.abs(fresh.rest_world[j][0]@fresh.bind[i]-r.rest_world[j][0]@r.bind[i]).max()) for i,j in enumerate(r.joints))
     if error>max(1.e-5,r.height*1.e-5):raise ValueError("The bind pose changed. Try a smaller adjustment.")

@@ -478,7 +478,7 @@ export class Viewer {
     this.dirty = true
   }
 
-  inspect(groups, underside) {
+  inspect(groups, underside, elbow) {
     this.clearHighlights()
     if (!this.root) return
     this.root.updateMatrixWorld(true)
@@ -503,6 +503,15 @@ export class Viewer {
       dots.renderOrder=10
       this.highlights.push(dots)
       this.scene.add(dots)
+      if(elbow){
+        const bounds=new THREE.Box3().setFromArray(points)
+        const center=bounds.getCenter(new THREE.Vector3())
+        const dir=new THREE.Vector3(elbow==='Right'?-.63:.63,.07,-.82).normalize()
+        const size=Math.max(.22,bounds.getSize(new THREE.Vector3()).length()*3.4)
+        this.controls.target.copy(center)
+        this.camera.position.copy(center).addScaledVector(dir,size/(2*Math.tan(this.camera.fov*Math.PI/360)))
+        this.controls.update()
+      }
     }
     if (underside) {
       const box = new THREE.Box3().setFromObject(this.root,true)

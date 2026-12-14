@@ -194,7 +194,7 @@ export class Studio {
     this.mode('clay')
     const groups=underside ? (this.report.skin?.overlays||[]) :
       (clip?clip.overlays||[{mesh:clip.mesh, primitive:clip.primitive, vertices:clip.hotspots}]:[])
-    v.inspect(groups,underside)
+    v.inspect(groups,underside,clip?.focusElbow)
     show('exit-inspect',true)
     $('exit-inspect').textContent=(underside?'Underside':clip.clip+' · frame '+clip.worst_frame)+'   ×'
   }
@@ -209,8 +209,11 @@ export class Studio {
     body.replaceChildren(el('p','Checking topology, skin weights and animated frames…'))
     $('analysis').showModal()
     try {
-      const report=await this.api('models/'+model.id+'/analysis')
+      const current=this.viewer?.clips?.length?$('clips').value:null
+      const query=this.viewer?.clips?.length>16 && current?'?clip='+encodeURIComponent(current):''
+      const report=await this.api('models/'+model.id+'/analysis'+query)
       if (this.analysisModel!==model)return
+      this.analysisClip=current
       this.report=report
       this.reportView()
     } catch (e) {body.replaceChildren(el('p',e.message))}
@@ -239,11 +242,25 @@ export class Studio {
     const issue=el('p',[
       ...feet.map(f=>f.side+' boot and lower leg · '+f.affected.toLocaleString('en-US')+' vertices follow the opposite leg.'),
       s.hand_leg_vertices?s.hand_leg_vertices+' arm vertices follow the legs.':'',
+      s.torso_arm_vertices?s.torso_arm_vertices+' torso vertices follow a separate arm.':'',
       s.unweighted?s.unweighted+' unweighted vertices.':''
     ].filter(Boolean).join(' ') || 'No cross-limb or missing weights detected on the tested regions.',r.can_repair?'warning':'muted')
     root.append(issue)
     if (r.clips.length){
-      root.append(el('h3','Motion'))
+      root.append(el('h3',s.clips>16?'Selected motion · '+this.analysisClip:'Motion'))
+      for (const clip of r.clips){
+        for(const e of clip.elbows||[]){
+          if(clip.clip!==this.analysisClip)continue
+          const note=e.repairable?'Try Smooth elbow bends.':'Check the bend and pivot before saving.'
+          root.append(el('p',e.side+' elbow · '+e.affected+' triangles folded or pinched at frame '+e.frame+' of '+clip.clip+'. '+note,'warning'))
+          if(e.vertices?.length&&this.viewer?.root&&this.loaded()===r.source){
+            const inspect=el('button','Inspect '+e.side.toLowerCase()+' elbow at frame '+e.frame,'outline')
+            inspect.onclick=()=>this.inspect({...clip,focusElbow:e.side,worst_frame:e.frame,
+              overlays:[{mesh:clip.mesh,primitive:clip.primitive,vertices:e.vertices}]})
+            root.append(inspect)
+          }
+        }
+      }
       const table=el('div',null,'motion-table')
       const head=el('div')
       for(const lab of ['Clip','Stretched','Sole','Below floor','Peak frame'])head.append(el('small',lab))
@@ -267,17 +284,22 @@ export class Studio {
         root.append(button)
       }
     }
-    const floor=s.feet.length>=2 && r.clips.some(c=>c.floor_penetration_percent>.05)
+    const active=r.clips.find(c=>c.clip===this.analysisClip)
+    const elbows=!!active?.elbows?.some(e=>e.repairable)
+    show('elbow-option',elbows)
+    $('fix-elbows').checked=elbows
+    const floor=s.feet.length>=2 && !!active && active.floor_penetration_percent>.05
     show('weight-option',r.can_repair)
-    $('fix-weights').checked=r.can_repair
+    $('fix-weights').checked=r.can_repair&&!elbows
     show('floor-option',floor)
-    $('fix-floor').checked=floor
-    show('analysis-fixes',r.can_repair||floor)
+    $('fix-floor').checked=floor&&!elbows
+    show('analysis-fixes',r.can_repair||floor||elbows)
   }
   async repair(){
     const m=this.analysisModel
-    const body={revision:this.report.revision, weights:$('fix-weights').checked, floor:$('fix-floor').checked}
-    if(!body.weights&&!body.floor)return
+    const body={revision:this.report.revision, weights:$('fix-weights').checked, floor:$('fix-floor').checked,
+      elbows:$('fix-elbows').checked,clip:this.analysisClip||undefined}
+    if(!body.weights&&!body.floor&&!body.elbows)return
     $('repair').disabled=true
     $('repair').textContent='Repairing…'
     try {

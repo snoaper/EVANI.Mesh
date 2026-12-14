@@ -1,6 +1,6 @@
 [project]
 name = "evani-mesh"
-version = "1.3.0"
+version = "1.3.1"
 description = "Local image-to-3D, rigging and model conversion for Codex"
 requires-python = ">=3.12,<3.13"
 dependencies = [

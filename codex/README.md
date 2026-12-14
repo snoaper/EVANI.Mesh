@@ -2,7 +2,7 @@
 
 Turn a picture into a textured 3D model on your computer. Inspect it in Codex Browser, make a rig and animations in Blender, or turn the shape into a small interactive HTML file.
 
-Evani Mesh packages the viewer, model processing, rigging, animation and code export tools from [EVANI.Mesh](https://github.com/snoaper/EVANI.Mesh). The plugin includes two Codex skills, 27 local MCP tools, a prebuilt browser client, two interchangeable outfit kits and 210 biped animation templates. You can try the samples, vary their parts and edit their motion without downloading a generation model or installing Evani.App.
+Evani Mesh packages the viewer, model processing, rigging, animation and code export tools from [EVANI.Mesh](https://github.com/snoaper/EVANI.Mesh). The plugin includes two Codex skills, 27 local MCP tools, a prebuilt browser client, two interchangeable outfit kits and 211 biped animation templates. You can try the samples, vary their parts and edit their motion without downloading a generation model or installing Evani.App.
 
 ![Evani Mesh showing the included Scout model and its mesh controls](plugins/evani-mesh/assets/workspace.png)
 
@@ -35,7 +35,7 @@ Try orbiting **Scout**, selecting **Wave** and choosing **Edit motion**. The plu
 - **Templates** shows a grid of motions on your own rig. Hover or tap to play, then select **Push to character**. Save your own motions to reuse on another biped. [Browse the library guide](docs/templates.md).
 - **Edit motion** lets you drag joints, optionally pin the wrist or ankle, use X/Y/Z arrows and rotation rings, then save an editable copy. A single correction lasts across the clip by default. Choose **Simple** for one timeline or **Advanced** to retime an individual joint. **Codex** prepares a prompt for an AI-authored clip.
 - **Interact** fits a stair climb, hinged door or car door opening to a standing biped. Adjust dimensions and preview before saving. Download a synchronized scene GLB if you want the prop as well as the character.
-- **Analyze** measures topology, skinning, severe edge stretching and floor crossings. Jump to the worst sampled frame or inspect the soles from below. The **Stretch** and **Weights** modes update in the editor. Repairs create a separate revision.
+- **Analyze** checks for stretched edges, elbow folds, stray skin weights and floor crossings. **Smooth elbow bends** changes the weight blend around a pinched elbow while keeping the motion keys. Try [Friendly wave](docs/motion.md#fix-an-elbow-during-a-wave) for an upright palm and a steady elbow.
 
 ![Preview motion templates on Scout](plugins/evani-mesh/assets/templates.png)
 

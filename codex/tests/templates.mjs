@@ -59,6 +59,7 @@ try{
   await page.waitForFunction(()=>document.querySelectorAll('.motion-card.loaded').length>=8)
   await hover('q1-036')
   await snap('Grid')
+  await hover('friendly-wave')
   await card('q1-036').locator('.favorite').click()
   await button('Favorites only').click()
   assert.equal(await page.locator('.motion-card').count(),1)

@@ -67,8 +67,10 @@ class Clip(Strict):
 
 class Fix(Strict):
     revision: int | None = None
-    weights: bool = True
+    weights: bool | None = None
     floor: bool = False
+    elbows: bool = False
+    clip: str | None = Field(default=None,min_length=1,max_length=256)
 
 
 class Template(Strict):
@@ -350,13 +352,20 @@ def install(api,ws,safe_file):
         from .analysis import repair_weights, correct_floor
         def run(m,src,out):
             report={}
-            if req.weights:
+            if req.weights or (req.weights is None and not req.floor and not req.elbows):
                 outline=m.result.get("rig",{}).get("joints_from")=="outline"
                 report.update(repair_weights(src,out,outline=outline))
+            if req.elbows:
+                from . import elbows
+                if not req.clip:
+                    raise ValueError("Choose the clip with a pinched elbow.")
+                report.update(elbows.repair(out if report else src,out,req.clip))
             if req.floor:
-                report.update(correct_floor(out if req.weights else src,out))
+                report.update(correct_floor(out if report else src,out,req.clip))
             if not report:
                 raise ValueError("Choose a correction.")
+            if req.clip:
+                report["name"]=req.clip
             return report
         return edit(mid,req,"repair",run)
 

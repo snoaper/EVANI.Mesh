@@ -40,6 +40,8 @@ For an existing animation or movement style, call `evani_templates` with search 
 
 Read [motion and diagnostics](references/motion.md) when working on clips or skinning. `evani_motion` authors your key poses directly in the existing rig. Use `evani_interaction` for stairs and hinged room or car doors. `evani_analyze` samples deformation and floor crossings. `evani_repair` creates a new revision. Use the latest `revision` on writes and verify the result against the starting model. Prefer creating a new named clip so the user can compare and refine it.
 
+For an overhead or sideways wave, use `evani_template` with `key: friendly-wave` at 1× for editable controls. For a pinched elbow, keep the wrist trajectory. Run `evani_analyze` with the exact `clip`. If an elbow is flagged as repairable, use `evani_repair` with that clip, `elbows: true`, `weights: false` and `floor: false`. Use the separate weights option for a torso dragged by an arm. Verify the repaired clip and inspect other poses on the shared skin. A zero edge-stretch count can still hide a fold.
+
 ## Finish, check and export
 
 Use `evani_list` to find IDs. Most changes return a queued job. Call `evani_model` with `id` and `wait` up to 20 seconds repeatedly until it is done, failed or cancelled. Report an actual error instead of treating a previous file as the new result. `evani_cancel` can stop pending tasks, generation and code fitting. Running Blender tasks finish in place. `evani_stop` is for an explicit stop request when idle.

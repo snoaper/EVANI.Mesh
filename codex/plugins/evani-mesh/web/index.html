@@ -341,10 +341,11 @@
     <div class="dialog-head"><h2>Mesh &amp; motion analysis</h2><button class="icon close" aria-label="Close analysis"><i data-icon="close"></i></button></div>
     <div id="analysis-content"></div>
     <div id="analysis-fixes" hidden>
-      <label id="weight-option" class="check"><input type="checkbox" id="fix-weights" checked>Isolate feet and hands from other limbs</label>
-      <label id="floor-option" class="check"><input type="checkbox" id="fix-floor">Lift poses that dip below the floor</label>
+      <label id="elbow-option" class="check" hidden><input type="checkbox" id="fix-elbows">Smooth elbow bends</label>
+      <label id="weight-option" class="check"><input type="checkbox" id="fix-weights" checked>Correct weights on the torso, hands and feet</label>
+      <label id="floor-option" class="check"><input type="checkbox" id="fix-floor">Lift this clip where the feet dip below the floor</label>
       <button class="primary" id="repair">Save repaired copy</button>
-      <p class="note">Original GLB and motion clips remain available.</p>
+      <p class="note">Skin weights affect every clip. The original GLB stays available.</p>
     </div>
   </dialog>
   <button id="exit-inspect" hidden>Exit inspection</button>

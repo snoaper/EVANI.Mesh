@@ -277,6 +277,7 @@ export class TemplateLibrary{
     }finally{
       this.modal.classList.remove('applying')
       this.busy=false
+      this.pump()
     }
   }
   clear(source=''){
@@ -372,7 +373,7 @@ export class TemplateLibrary{
   }
   pump(){
     this.loading=this.loading||0
-    while(this.modal.open&&this.loading<2&&this.queue?.length){
+    while(!this.busy&&this.modal.open&&this.loading<2&&this.queue?.length){
       const card=this.queue.shift()
       if(card.generation!==this.generation||card.data||card.pending)continue
       this.loading++

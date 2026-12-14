@@ -18,7 +18,7 @@ SCOUT=config.PLUGIN/"assets/scout-motion.glb"
 
 def test_public_pack_contains_only_bundled_sources(home):
     records=templates.search()
-    assert records["total"]==210
+    assert records["total"]==211
     assert set(records["sources"])=={"Quaternius","Evani"}
     items=records["items"]
     assert sum(c["source"]=="Quaternius" for c in items)==202
@@ -56,7 +56,7 @@ def test_user_library_is_local_and_no_account_data_leaks(home):
     assert not anim_library.find_clip(config.load(),10)
 
 
-@pytest.mark.parametrize("source",["q1-036","q1-108","evani-3","scene-stairs","scene-door","scene-car_door"])
+@pytest.mark.parametrize("source",["q1-036","q1-108","evani-3","friendly-wave","scene-stairs","scene-door","scene-car_door"])
 def test_preview_matches_applied_template(home,tmp_path,source):
     out=tmp_path/"fitted.glb"
     opts=dict(key=source,mirror=True,speed=1.25)

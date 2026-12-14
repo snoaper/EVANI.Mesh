@@ -99,8 +99,9 @@ TOOLS = [
           "revision":{"type":"integer","minimum":0},"request_id":REQUEST_ID}, ["id","name"]),
     tool("analyze", "Analyze mesh topology, cross-limb skin weights, clip deformation, sole stretches and floor crossings. Optional clip name to limit animation sampling.",
          {"id":ID,"clip":NAME},["id"]),
-    tool("repair", "Create a corrected copy of a biped GLB. Weights isolates boot and arm skinning. Floor optionally raises the moving root on frames with buried feet. Use evani_analyze first.",
-         {"id":ID,"weights":{"type":"boolean"},"floor":{"type":"boolean"},"revision":{"type":"integer","minimum":0}},["id"]),
+    tool("repair", "Repair a biped GLB after evani_analyze. Use weights for cross-limb or torso bleed. For folded elbows set elbows=true and name the affected clip. Skin changes affect all clips. Optional floor lift can target one clip.",
+         {"id":ID,"weights":{"type":"boolean"},"elbows":{"type":"boolean"},"clip":NAME,
+          "floor":{"type":"boolean"},"revision":{"type":"integer","minimum":0}},["id"]),
     tool("interaction", "Create a biped motion matched to a staircase, room door or car door. Adds a clip and a synchronized scene GLB. Lengths are fractions of character height. Omit optional dimensions for an automatic fit.",
          {"id":ID,"name":NAME,"kind":choices("stairs","door","car_door"),"side":choices("left","right"),
           "steps":{"type":"integer","minimum":1,"maximum":8},"rise":{"type":"number","minimum":.02,"maximum":.2},
@@ -216,6 +217,8 @@ def call(name, args):
             for clip in result.get("clips",[]):
                 clip.pop("hotspots",None)
                 clip.pop("overlays",None)
+                for elbow in clip.get("elbows",[]):
+                    elbow.pop("vertices",None)
         return {**result, "id":mid, "url":client.app_url(record,mid)}
     if name == "evani_model":
         deadline = time.monotonic() + data.get("wait", 0)

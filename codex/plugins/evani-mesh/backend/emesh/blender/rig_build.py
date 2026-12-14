@@ -411,21 +411,16 @@ class Poser:
             # forearm: straight along the relaxed upper arm (its own bend in the model is undone)
             self.relax[S + "Fore"] = fd.rotation_difference(target)
 
-    def arm_pose(self, D, S, swing=0.0, flex=10.0, raise_to=None, wave=0.0, spine=None):
+    def arm_pose(self, D, S, swing=0.0, flex=10.0):
         """World rotations for one arm: relaxed, swung forward/back (deg about X), elbow flexed (deg)."""
         base = self.relax[S]
         fore_base = self.relax[S + "Fore"]
-        if raise_to is not None:
-            base = self.rest_dir[f"{S}Arm"].rotation_difference(raise_to.normalized())
-            fore_base = self.rest_dir[f"{S}ForeArm"].rotation_difference(raise_to.normalized())
         up_arm = q(XAX, swing) @ base
         d_up = up_arm @ self.rest_dir[f"{S}Arm"]
         hinge = d_up.cross(FWD)
         if hinge.length < 1e-3:
             hinge = XAX.copy()
         fore = q(hinge, flex) @ q(XAX, swing) @ fore_base
-        if wave:
-            fore = q(FWD, wave) @ fore
         D[f"{S}Arm"] = up_arm
         D[f"{S}ForeArm"] = fore
         D[f"{S}Hand"] = fore
@@ -506,17 +501,6 @@ def make_clips(poser):
         bob = 0.012 * H * math.cos(2 * p)
         return D, Vector((0.008 * H * s, 0, bob - 0.012 * H))
 
-    def wave(t):
-        p = 2 * math.pi * t
-        D = {}
-        spine(D, bend=1.5 * math.sin(p), sway=-3)
-        D["Head"] = q(FWD, -5) @ q(UP, -6) @ D["Spine2"]
-        poser.arm_pose(D, "Left", swing=2 * math.sin(p), flex=10)
-        up_out = Vector((-0.55, -0.18, 0.82))  # character's right is -X
-        poser.arm_pose(D, "Right", raise_to=up_out, flex=25, wave=28 * math.sin(2 * p * 2))
-        legs(D, 0, 0, 0, 0)
-        return D, Vector((0.005 * H * math.sin(p), 0, 0))
-
     def jump(t):
         # crouch, push off, in the air, land, stand
         keys = [(0.0, 0.0, 0.0, 0.0), (0.22, 1.0, 0.0, -0.10), (0.32, 0.0, 1.0, 0.04), (0.5, 0.35, 1.0, 0.16),
@@ -542,7 +526,7 @@ def make_clips(poser):
     made = [
         poser.clip("Idle", 90, 3, idle),
         poser.clip("Walk", 32, 1, walk),
-        poser.clip("Wave", 60, 2, wave),
+        # The fitted Wave is added to the exported GLB by emesh.greeting.
         poser.clip("Jump", 42, 1, jump),
     ]
     for pb in arm.pose.bones:  # leave the rest pose showing

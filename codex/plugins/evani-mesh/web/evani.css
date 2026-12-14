@@ -120,6 +120,11 @@ dialog::backdrop {background:#15121f75;backdrop-filter:blur(4px)}
 dialog p,.motion-table>*,#details>div,#templates #template-options,#template-footer,#draft-content {color:var(--text)}
 #analysis .warning,#save-error,.motion-table button:not(:disabled)>:last-child,#download-list>*>span:last-child,#download-list a:hover strong,#download-list button:hover strong {color:var(--link)}
 #analysis h3,#template-heading,#edit-view .edit-title strong {font-family:var(--heavy);font-weight:900;letter-spacing:-.04em}
+@media(min-height:600px){
+  #analysis[open]{display:flex;flex-direction:column;max-height:calc(100dvh - 2.4em)}
+  #analysis .dialog-head,#analysis-fixes{flex:none}
+  #analysis-content{min-height:6em;overflow-y:auto;scrollbar-gutter:stable}
+}
 #download-list a:hover,#download-list button:hover {background:var(--hover)}
 #error,#exit-inspect {background:#ffd9e7;color:#241722;border:2px solid #111}
 #editor-header {inset:0 0 auto;z-index:11}

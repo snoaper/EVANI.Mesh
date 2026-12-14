@@ -19,6 +19,12 @@ In Codex, call `evani_rig` with `setup_only: true` for the first fit. Wait for `
 
 ## Fix an elbow during a wave
 
+If the whole arm reaches overhead and the hand points sideways, open **Templates → Friendly wave → Push to character**. At 1× speed, the fitted two-second wave has a single held elbow move, forearm turns, wrist follow-through and a small head movement. Use **Mirror** to switch hands. This is also the Wave preset on newly fitted Evani bipeds. The original Scout recording remains in the library.
+
+If the hand path is right but the inside of the elbow folds into a point, play that clip and choose **Analyze**. The elbow check looks for triangles that turn inward or shrink below a quarter of their resting area. Click **Inspect right elbow** or **Inspect left elbow** to zoom to the flagged triangles. Return to **Analyze** to review repair options. When the test finds a better weight blend, choose **Smooth elbow bends → Save repaired copy**. This changes the shared skin without moving joints or replacing animation keys. Inspect the result from both sides, then check other clips that use this rig. You can still select the previous version.
+
+To adjust the hand or elbow position yourself, use the steps below.
+
 1. Play the clip. Pause where the elbow collides and choose **Edit motion**. The frame ruler uses 30 frames per second.
 2. Select **Right elbow**. Leave **Apply to** on **Whole clip**. Drag the orange center to swing the upper arm around the shoulder. One drag creates a key. The correction stays active while the original wave continues. A second whole-clip key smoothly changes the amount between the two frames.
 3. If you like the hand path, turn on **Keep wrist in place** before the drag. The elbow swivels around the shoulder-to-wrist line. That line is recalculated at each frame to preserve hand position and orientation along the original path. A straight arm has no room to swivel. Knees have an ankle option.
@@ -79,8 +85,9 @@ The character-only GLB includes the motion and lightweight preview metadata. To 
 
 - **Stretch** in the motion editor updates while scrubbing or playing. Cool surfaces are stable. Yellow through red indicates increasing edge growth. A severe edge is longer than 2.5 times its original length and grew by more than 0.8% of the character's height.
 - **Weights** colors the influence of the selected bone. Red marks fully weighted vertices. For instance, inspect an elbow for unexpected influence on the chest.
-- **Isolate feet and hands** analyzes separated soles and connected surfaces. It removes opposite-leg weights and accidental hand-to-leg weights. Outline-fitted bipeds can also receive shoulder smoothing and ankle recentering. Ambiguous regions are skipped.
-- **Lift poses** offsets the biped root when the soles pass below the original floor. This is separate from changing skin weights. Leave it off for deliberate motion below the original ground level.
+- **Correct weights** checks separated soles, hands and torso regions for unintended influence. On a single-piece, 22-joint Evani biped with relaxed arms, the solver measures the gap on each side and smooths across connected triangles. Newly fitted bipeds can also receive wrist and elbow depth corrections before animation. Imported pivots remain intact during weight repair.
+- **Smooth elbow bends** needs named, connected upper arm, forearm and hand bones on a single skinned surface. The check compares a set of poses including the deepest bend. It can miss folds between samples or skip ambiguous regions and heavily twisted motions. A zero stretch count alone does not rule out compression.
+- **Lift this clip** offsets the biped root when the soles pass below the original floor. Leave it off for deliberate motion below ground level. For models with more than 16 clips, choose the desired clip before clicking **Analyze**.
 - Use **Save repaired copy** to keep a revision and scan it again. The tool does not delete topology, close holes, rebuild UVs or guarantee physically perfect contact.
 
 An analysis covers triangle primitives of up to one million faces each. The report samples at most 100 poses per clip, fewer on dense assets, and up to 16 clips by default. In Codex specify one clip name to inspect another. The live overlay supports skinned parts up to 550,000 vertices with four joint influences. Counts are diagnostic clues. Seams, accessories and stylized bends can be intentional.

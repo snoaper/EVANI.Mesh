@@ -351,11 +351,19 @@ def rig_model(settings: config.Settings, m, opts: dict, progress) -> dict:
     info = export.normalize_rig(out)
     if not info["skins"] or (not setup and not info["animations"]):
         raise RuntimeError("The animated model came out without a skeleton or clips.")
+    from ..analysis import protect_new_rig
+    arm_report=protect_new_rig(out,outline=report["source"]=="outline")
+    if not setup:
+        from ..greeting import add_starter
+        add_starter(out)
+    if arm_report or not setup:
+        info=export.glb_info(out)
     m.files["rigged"] = out.name
     m.files.pop("rigfbx", None)
     progress(1.0, "Rigged")
     return {"kind": "biped", "setup_only": setup, "joints_from": report["source"], "repaired": report.get("repaired", []), "pose_note": note,
             "face_note": joints.get("face"), "knees_placed": joints.get("knees_placed", []), "weights": report.get("weights"),
             "coverage": report.get("coverage"), "heat_coverage": report.get("heat_coverage"),
+            "arm_fit":arm_report,
             "clips": info["animations"], "joints": info["joints"],
             "bytes": info["bytes"]}

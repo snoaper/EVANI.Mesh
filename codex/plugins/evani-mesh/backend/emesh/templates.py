@@ -17,8 +17,8 @@ PACK=config.PLUGIN/"assets/templates"
 SCENES={"stairs":("Climb stairs",3.87),"door":("Open door",3.2),"car_door":("Open car door",3.2)}
 LOCAL_CATEGORIES={"WalkAndRun":"Locomotion","BodyMovements":"Agility","DailyActions":"Everyday",
                   "Dancing":"Dance","Fighting":"Action"}
-FEATURED=("q1-036","q1-108","evani-4","q1-002","q2-065","scene-stairs","scene-door",
-          "scene-car_door","q2-103","q1-001","q1-118","evani-3","evani-1")
+FEATURED=("q1-036","q1-108","friendly-wave","evani-4","q2-065","scene-stairs","scene-door",
+          "scene-car_door","q2-103","q1-001","q1-118","q1-002","evani-3","evani-1")
 FIELDS=("rest","root","duration","rotations")
 
 
@@ -44,7 +44,9 @@ def mine():
 
 def catalog():
     local=anim_library.library(config.load())["clips"]
-    items=list(bundled().values())+mine()
+    items=[dict(c,name="Scout wave") if c["key"]=="evani-3" else c for c in bundled().values()]+mine()
+    items.append(dict(key="friendly-wave",name="Friendly wave",seconds=2.,source="Evani",category="Gestures",
+                      tags="hello greeting hand elbow palm friendly wave",loop=True))
     for kind,(name,duration) in SCENES.items():
         items.append(dict(key="scene-"+kind,name=name,seconds=duration,source="Evani",category="Interactions",
                           tags="steps walking stairs climb" if kind=="stairs" else "open hinge vehicle" if kind=="car_door" else "open hinge room",
@@ -159,7 +161,12 @@ def fit(path,options,out=None):
     actor=biped(path)
     rig=actor.rig
     title=_title(rig,entry,options.get("name"))
-    if key.startswith("scene-"):
+    if key=="friendly-wave":
+        from .greeting import wave
+        times,pose,changed,recipe=wave(actor,speed=options.get("speed",1.),mirror=options.get("mirror",False))
+        if out is None:return _preview(times,pose,changed,actor)
+        result=rig.write_pose(out,title,None,times,pose,changed,edits=recipe)
+    elif key.startswith("scene-"):
         kind=key.removeprefix("scene-")
         solver=Interaction(path,dict(name=title,kind=kind,side="left" if options.get("mirror") else "right",
                                    seconds=entry["seconds"]/options.get("speed",1.)))

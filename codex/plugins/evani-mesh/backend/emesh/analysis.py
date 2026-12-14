@@ -16,6 +16,7 @@ from scipy.sparse.csgraph import connected_components
 from .codegen.glbread import Glb, CT
 from .colour_match import _write_glb
 from .motion import FPS, Rig, display_name
+from . import shoulder, elbows
 
 MAX_FACES = 1_000_000
 
@@ -234,6 +235,7 @@ def motions(rig, mesh, pi, p, f, joints, weights, masks, selected=None):
     ground=float(p[:,1].min())
     low=p[:,1] < ground+.015*height
     stats=[]
+    arm_sections=elbows.sections(rig,p,f,joints,weights)
     choices=range(min(16,len(rig.clips))) if selected is None else [rig.clip_id(selected)]
     for ci in choices:
         if ci is None:
@@ -272,7 +274,8 @@ def motions(rig, mesh, pi, p, f, joints, weights, masks, selected=None):
                 worst_frame=round(float(t)*FPS)
                 pick=bad[np.argsort(-excess[bad])[:500]]
                 hardest=np.unique(np.r_[a[pick],b[pick]]).tolist()
-        stats.append({"clip":display_name(rig.clips[ci],ci),"index":ci,"frames":frames,"samples":samples,
+        elbow_checks=[check[0] for part in arm_sections if (check:=part.inspect(matrices,frames))]
+        stats.append({"clip":display_name(rig.clips[ci],ci),"index":ci,"frames":frames,"samples":samples,"elbows":elbow_checks,
                       "worst_frame":worst_frame,"peak_growth_percent":round(maximum*100,3),
                       "max_ratio":round(max_ratio,2),"stretched_edges":len(extreme),
                       "sole_edges":len(foot_extreme),"floor_penetration_percent":round(abs(ground_delta)*100,3),
@@ -295,7 +298,7 @@ def analyze(path:Path, clip=None, scan=True):
         return report
     rig=Rig(path)
     info={"bones":len(rig.joints),"clips":len(rig.clips),"unweighted":0,"unnormalized":0,
-          "opposite_leg_vertices":0,"hand_leg_vertices":0,"feet":[],"overlays":[]}
+          "opposite_leg_vertices":0,"hand_leg_vertices":0,"torso_arm_vertices":0,"feet":[],"overlays":[]}
     report["skin"]=info
     animated=[]
     for mi,pi,attrs,p,f in primitive_data(glb):
@@ -309,6 +312,10 @@ def analyze(path:Path, clip=None, scan=True):
         info["unweighted"]+=int((total<.001).sum())
         info["unnormalized"]+=int((abs(total-1)>.002).sum())
         masks=ankle_masks(rig,p,j,w)
+        for area in shoulder.regions(rig,p,j,w):
+            affected=np.flatnonzero(area["affected"])
+            info["torso_arm_vertices"]+=len(affected)
+            info["overlays"].append({"mesh":mi,"primitive":pi,"vertices":affected[:4000].tolist()})
         for region,invalid,arm,_ in hand_masks(rig,p,f,j,w):
             affected=np.flatnonzero(invalid)
             info["hand_leg_vertices"]+=len(affected)
@@ -344,7 +351,9 @@ def analyze(path:Path, clip=None, scan=True):
                 row.update(mesh=groups[0]["mesh"],primitive=groups[0]["primitive"],hotspots=groups[0]["vertices"])
             row["overlays"]=groups
         report["clips"]=result
-    report["can_repair"]=info["opposite_leg_vertices"]+info["hand_leg_vertices"]>0
+    report["can_repair"]=info["opposite_leg_vertices"]+info["hand_leg_vertices"]+info["torso_arm_vertices"]>0
+    if info["torso_arm_vertices"]:
+        report["issues"].append(f'{info["torso_arm_vertices"]:,} torso vertices follow a separate arm')
     if info["opposite_leg_vertices"]:
         report["issues"].append(f'{info["opposite_leg_vertices"]:,} lower-leg vertices follow the opposite leg')
     if info["hand_leg_vertices"]:
@@ -354,6 +363,9 @@ def analyze(path:Path, clip=None, scan=True):
     if info["unnormalized"]:
         report["issues"].append(f'{info["unnormalized"]:,} vertices with unnormalized weights')
     for row in report["clips"]:
+        for check in row.get("elbows",[]):
+            report["issues"].append(f'{row["clip"]} shows a possible fold on the {check["side"].lower()} elbow '
+                                    f'at frame {check["frame"]} ({check["affected"]} triangles).')
         if row["stretched_edges"]:
             report["issues"].append(f'{row["clip"]} has {row["stretched_edges"]:,} flagged edges. '
                                     f'Inspect frame {row["worst_frame"]}.')
@@ -533,7 +545,8 @@ def repair_weights(path:Path, target:Path, *, outline=False):
         masks=ankle_masks(rig,p,joints,weights)
         hands=hand_masks(rig,p,f,joints,weights)
         feet=any(mask["affected"].any() for mask in masks)
-        if not feet and not hands:
+        sides=shoulder.regions(rig,p,joints,weights)
+        if not feet and not hands and not sides:
             continue
         for region,invalid,arm,leg_ids in hands:
             fingers+=int(invalid.sum())
@@ -572,8 +585,11 @@ def repair_weights(path:Path, target:Path, *, outline=False):
             joints[below]=np.asarray(own)[order]
             weights[below]=np.take_along_axis(w,order,axis=1)
             adjusted+=len(ix)
-        if outline:
+        if sides:
+            stabilized+=shoulder.stabilize(p,f,joints,weights,sides)
+        if outline and not sides:
             stabilized+=stabilize_outline(rig,p,f,joints,weights)
+        if outline:
             if feet and not centered:
                 centered=center_ankles(rig,binary,p)
         kind=rig.doc["accessors"][attrs["WEIGHTS_0"]]["componentType"]
@@ -583,21 +599,55 @@ def repair_weights(path:Path, target:Path, *, outline=False):
         weights/=np.maximum(1e-12,weights.sum(1,keepdims=True))
         patch_accessor(rig.glb,binary,attrs["JOINTS_0"],joints)
         patch_accessor(rig.glb,binary,attrs["WEIGHTS_0"],weights)
-    if not corrected and not fingers:
+    if not corrected and not fingers and not stabilized:
         raise ValueError("No cross-limb weights were detected on clearly separated feet or arms.")
     _write_glb(target,rig.doc,bytes(binary))
     return {"opposite_leg_vertices_corrected":corrected, "lower_leg_vertices_adjusted":adjusted,
             "arm_vertices_corrected":fingers,"chest_vertices_stabilized":stabilized,"ankles_recentered":centered}
 
 
-def correct_floor(path:Path,target:Path):
+def protect_new_rig(path:Path, *, outline=False):
+    """Isolate separated limbs and center off-axis joints on our own Blender output."""
+    import tempfile
+    from .pivots import relocate
+    rig=Rig(path)
+    if len(rig.doc["meshes"])!=1:
+        return {}
+    for _,_,attrs,p,faces in primitive_data(rig.glb):
+        if not {"JOINTS_0","WEIGHTS_0"} <= attrs.keys() or "JOINTS_1" in attrs:
+            continue
+        j,w=attributes(rig,attrs)
+        sides=shoulder.regions(rig,p,j,w)
+        feet=any(mask["affected"].any() for mask in ankle_masks(rig,p,j,w))
+        if not sides and not feet and not hand_masks(rig,p,faces,j,w):
+            continue
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            candidate=Path(tmp)/"candidate.glb"
+            changes=shoulder.center_pivots(p,sides)
+            report=repair_weights(path,candidate,outline=outline)
+            if changes:
+                report["arm_pivots"]=relocate(candidate,candidate,changes)["moved"]
+            if sides:
+                report["elbows"]=elbows.check_new_arms(Rig(candidate),candidate)
+            fresh=Rig(candidate)
+            if fresh.joints!=rig.joints or len(fresh.clips)!=len(rig.clips):
+                raise ValueError("Arm correction failed to retain the original rig.")
+            candidate.replace(path)
+            return report
+    return {}
+
+
+def correct_floor(path:Path,target:Path,clip_name=None):
     """Apply a common root lift only on frames where the soles dip below bind height."""
     rig=Rig(path)
     roots=[j for j in rig.joints if rig.parents.get(j) not in rig.joints]
     if len(roots)!=1 or not biped_indices(rig):
         raise ValueError("Floor correction needs a single upright biped root and named feet.")
-    if not rig.clips or len(rig.clips)>20:
-        raise ValueError("Floor correction supports one to twenty biped clips.")
+    if not rig.clips or (len(rig.clips)>20 and not clip_name):
+        raise ValueError("Choose one clip for floor correction on a rig with more than 20 clips.")
+    selected_clip=rig.clip_id(clip_name) if clip_name else None
+    if clip_name and selected_clip is None:
+        raise ValueError("Choose an animation for floor correction.")
     root=roots[0]
     groups=[]
     floor=float("inf")
@@ -632,6 +682,8 @@ def correct_floor(path:Path,target:Path):
         return len(doc["accessors"])-1
 
     for ci,clip in enumerate(rig.clips):
+        if selected_clip is not None and ci!=selected_clip:
+            continue
         duration=rig.duration(ci)
         n=round(duration*FPS)+1
         if duration>30 or n*len(rig.order)>120000:
