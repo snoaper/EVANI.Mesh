@@ -1,0 +1,179 @@
+{
+  "release": "v0.8.1",
+  "repository": "pwilkin/trellis.cpp",
+  "source_commit": "c0bed38c1578f7e36e3e50c8ff1e38fa0d47583f",
+  "ggml_commit": "f8697b33795db2ee6a2569b40853ca6aaa69f9b9",
+  "runtimes": {
+    "trellis-cuda-linux-x64.tar.gz": {
+      "size": 715328705,
+      "sha256": "5257d222a7a4becb9a125aa80b24328f91da22987777d86b312bad4ab237edae"
+    },
+    "trellis-cuda-windows-x64.zip": {
+      "size": 715040905,
+      "sha256": "d2ea7b57174d3bff438064faf0b5fbcc55c29c31e6bba5f41030936fa366ed48"
+    },
+    "trellis-cuda12-linux-x64.tar.gz": {
+      "size": 675920748,
+      "sha256": "00e7e459284af23bb529794d2fadffacb5905cd6400f2db43380c0f99f727656"
+    },
+    "trellis-cuda12-windows-x64.zip": {
+      "size": 642052797,
+      "sha256": "8b948b62fc857cab0e064d0962b9f7961a246620bddabbc8a0c00521db78dfb5"
+    },
+    "trellis-rocm-linux-x64.tar.gz": {
+      "size": 194792838,
+      "sha256": "128ec2abd7364186ca9b079855f3f4564d7589cef88ee0f62c380c644b4be884"
+    },
+    "trellis-rocm-windows-x64.zip": {
+      "size": 190947402,
+      "sha256": "87c3b3eaf14f241fdccc4618430329dd5c74033de191ced189cd889d1288f145"
+    },
+    "trellis-vulkan-linux-x64.tar.gz": {
+      "size": 16128213,
+      "sha256": "8c2ed7f76ab9f09d3e24dae82b1a52a75d308e853bdfd289e26d57b1f422f33b"
+    },
+    "trellis-vulkan-windows-x64.zip": {
+      "size": 14131887,
+      "sha256": "d6c70678635f5367f9aa93261e9310e7c0c327ca8395399cf2ef869ccc2e72ba"
+    }
+  },
+  "weights_repo": "ilintar/trellis2-gguf",
+  "weights_commit": "a57397bd3d351599d9729fc144b3f87c3f87d65b",
+  "weights": {
+    "birefnet.gguf": {
+      "size": 882749024,
+      "sha256": "10c5dd4dcac904cf81c9a16180eb66f167dd52ab55867f54a44567b0b2babbc1"
+    },
+    "dinov3.gguf": {
+      "size": 606773440,
+      "sha256": "b2e84087aebeb06440da4f5970413153f7f27f71ede7bab993e82accd839d936"
+    },
+    "q4/birefnet.gguf": {
+      "size": 882749024,
+      "sha256": "10c5dd4dcac904cf81c9a16180eb66f167dd52ab55867f54a44567b0b2babbc1"
+    },
+    "q4/dinov3.gguf": {
+      "size": 172662976,
+      "sha256": "6473cf96fd275bf84f5cc0556975a2abaa10b641e4a07101dcad561df1917ef2"
+    },
+    "q4/shape_dec.gguf": {
+      "size": 845423552,
+      "sha256": "79a52ddfed3454f724683940c11cfbfcf76c427ab3b7fdeb4c3cfc6d26647de4"
+    },
+    "q4/shape_flow_1024.gguf": {
+      "size": 730520576,
+      "sha256": "54e49e3408b9f77bdc85c3f5a400a58a1d9fc091e111986eda7caeaea621b305"
+    },
+    "q4/shape_flow_512.gguf": {
+      "size": 730520576,
+      "sha256": "de7b87a92280035258c94314258e3b8314de39e5f001eac1ada0b4087785fb63"
+    },
+    "q4/ss_dec.gguf": {
+      "size": 147379392,
+      "sha256": "2790b5eecb261cc877d9bf175ce2bd6dd48cd65be8c042c5f5bc023dfca01cf7"
+    },
+    "q4/ss_flow.gguf": {
+      "size": 730496672,
+      "sha256": "a43c6393ee4a763a03e382de750d4f62752bacf969940442fd856230e62b88c2"
+    },
+    "q4/tex_dec.gguf": {
+      "size": 845414272,
+      "sha256": "20b208e402db907c6800dd4ad486a0d6e927e4511a6ff87fb51049794988927b"
+    },
+    "q4/tex_flow_1024.gguf": {
+      "size": 730548224,
+      "sha256": "028d3be82075f8a4d8b4bd08985e1215ac3783ed332dbf7e8fd6535fcdd3d5a8"
+    },
+    "q4/tex_flow_512.gguf": {
+      "size": 730548224,
+      "sha256": "fff7bca6418ad607b8b9ff24034ff63f591d0a9b72f308960bffd6f5cd17390b"
+    },
+    "q8/birefnet.gguf": {
+      "size": 882749024,
+      "sha256": "10c5dd4dcac904cf81c9a16180eb66f167dd52ab55867f54a44567b0b2babbc1"
+    },
+    "q8/dinov3.gguf": {
+      "size": 323657920,
+      "sha256": "0dd4ffd4b46a248f5b7d49c35275d68461fbf73f57ddb4c1fa8afb4f7bb45a0d"
+    },
+    "q8/shape_dec.gguf": {
+      "size": 881361568,
+      "sha256": "0de7c7a675022dd8696d526a9279e5a50b2a35c8a79452f434a72dc53d40f169"
+    },
+    "q8/shape_flow_1024.gguf": {
+      "size": 1376125952,
+      "sha256": "997e9fc10ab95fda11c4cd1cbaf425101980ac36a2ef80e9c83e0b9c4bfc9680"
+    },
+    "q8/shape_flow_512.gguf": {
+      "size": 1376125952,
+      "sha256": "29b639f4ff22ded8f91b619376a835f64b9874b0ebcadb9ac6c305195bf5d1f9"
+    },
+    "q8/ss_dec.gguf": {
+      "size": 147379392,
+      "sha256": "2790b5eecb261cc877d9bf175ce2bd6dd48cd65be8c042c5f5bc023dfca01cf7"
+    },
+    "q8/ss_flow.gguf": {
+      "size": 1376059040,
+      "sha256": "ea6d8a42b20661a5c6a52e5ffbdc1df7aca9b212792193873b418c69f871422c"
+    },
+    "q8/tex_dec.gguf": {
+      "size": 881344576,
+      "sha256": "88b4fced46455e02f316664d5c43584a311921dd9a1cdc1b7b7d981cca9214d4"
+    },
+    "q8/tex_flow_1024.gguf": {
+      "size": 1376178176,
+      "sha256": "cb2cb3aee74ba09c018f918ed8c146bc7e4f96335b61fa0d1fc1ff1a7811e6da"
+    },
+    "q8/tex_flow_512.gguf": {
+      "size": 1376178176,
+      "sha256": "389a2cbdda59d53b21e5989650d9d36b7ac603266eaef06712cd07a9fc377210"
+    },
+    "shape_dec.gguf": {
+      "size": 948745344,
+      "sha256": "d3230b649031b55728da2d8818f092eab9ad6f1e72fd01f6cbff6bfada5d7d47"
+    },
+    "shape_flow_1024.gguf": {
+      "size": 2586636032,
+      "sha256": "7d0e9903bf132a5d78f289eaa2fa4050bcd52c689716406cbf66b76cdfa4656c"
+    },
+    "shape_flow_512.gguf": {
+      "size": 2586636032,
+      "sha256": "fef397f3600e2fab327a98b3edd3cc8377e9741eef870f3ea3f40235875828fb"
+    },
+    "ss_dec.gguf": {
+      "size": 147379392,
+      "sha256": "2790b5eecb261cc877d9bf175ce2bd6dd48cd65be8c042c5f5bc023dfca01cf7"
+    },
+    "ss_flow.gguf": {
+      "size": 2586488480,
+      "sha256": "1dfbef1b80ddea422a6189ff9ac29a244c4482cfbaa01870a0c0ea76d3fb9ae6"
+    },
+    "tex_dec.gguf": {
+      "size": 948713888,
+      "sha256": "858d1e0079254e1d1f0596d7fa3a747d21bfe80f83d810e735a1e0b9db550322"
+    },
+    "tex_flow_1024.gguf": {
+      "size": 2586734336,
+      "sha256": "c0a51917c1e5a9dad4d8a49cdf47553e21fd47716d46e53c5f44fcc7bf7f3af1"
+    },
+    "tex_flow_512.gguf": {
+      "size": 2586734336,
+      "sha256": "0e81b8213191369dc023eb270650f0ccded29f39bf0bbb7a1fe5d4bcefc15b79"
+    }
+  },
+  "pose": {
+    "url": "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504.zip",
+    "sha256": "f7fbb6c5c11a1bb70f3d445e4ddec5d144ea89ad5649c081ef976f9b24a0b741",
+    "model_sha256": "5c0a4bf67953e6d2ac43ce15e77dc9d5d354ae18430a47d2c5963a7bc5683e3c"
+  },
+  "sources": {
+    "trellis.cpp": {
+      "size": 91249722,
+      "sha256": "84a3654d2b3bbf775e632ce22e482310ff9b050c9b87325bd78802a9d2239bd3"
+    },
+    "ggml": {
+      "size": 4023729,
+      "sha256": "09cbe1f78182715549d23189ea29bc9b5f5bd55e0d4bc1d9fdbde26a67e1f04c"
+    }
+  }
+}

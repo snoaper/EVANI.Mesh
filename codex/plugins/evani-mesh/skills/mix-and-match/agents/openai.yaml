@@ -1,0 +1,4 @@
+interface:
+  display_name: "Evani Mesh · Mix & Match"
+  short_description: "Swap parts and build animated character variations"
+  default_prompt: "Use $mix-and-match to build a realistic outfit kit and export distinct animated looks."

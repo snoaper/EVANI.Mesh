@@ -1,0 +1,51 @@
+// Shared 24-pixel line icons for viewer and controls.
+const paths = {
+  lock: '<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
+  unlock: '<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0M12 14v3"/>',
+  left: '<path d="m15 6-6 6 6 6"/>',
+  right: '<path d="m9 6 6 6-6 6"/>',
+  shuffle: '<path d="M3 5h2.5c5.5 0 7 14 12 14H21M3 19h2.5c2.4 0 3.9-2.6 5-5m3-5c1.1-2.3 2.2-4 4-4H21m-3 3 3-3-3-3m0 14 3 3-3 3"/>',
+  tiles: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="m15 14 6 3.5-6 3.5z" fill="currentColor"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>',
+  star: '<path d="m12 2.4 3.1 6.3 7 1-5.1 4.9 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5.1-4.9 7-1z"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9a2.8 2.8 0 1 1 4.1 2.5c-1 .6-1.4 1-1.4 2.4M12 17v.1"/>',
+  shift: '<path d="M3 12h18m-5-5 5 5-5 5M8 7l-5 5 5 5"/>',
+  in: '<path d="M4 4v16m15-8H8l5-5m0 10-5-5"/>',
+  out: '<path d="M20 4v16M5 12h11l-5-5m0 10 5-5"/>',
+  clipboard: '<rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/>',
+  spark: '<path d="M12 2c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10Z"/>',
+  pulse: '<path d="M2 12h5l3-9 4 18 3-9h5"/>',
+  motion: '<path d="m6 18 5-11 7 8"/><circle cx="6" cy="18" r="3" fill="var(--panel)"/><circle cx="11" cy="6" r="3" fill="var(--panel)"/><circle cx="18" cy="15" r="3" fill="var(--panel)"/>',
+  adjust: '<path d="M2 6h12m4 0h4M2 12h4m4 0h12M2 18h10m4 0h6"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/>',
+  undo: '<path d="M8 5 3 10l5 5M3 10h12a5 5 0 0 1 0 10h-2"/>',
+  redo: '<path d="m16 5 5 5-5 5m5-5H9a5 5 0 0 0 0 10h2"/>',
+  next: '<path d="M6 4v16l12-8Zm13 0v16"/>',
+  previous: '<path d="M18 4v16L6 12ZM5 4v16"/>',
+  diamond: '<path d="m12 2 10 10-10 10L2 12Z"/>',
+  loop: '<path d="M4 13V9a3 3 0 0 1 3-3h12l-3-3m3 3-3 3m4 2v4a3 3 0 0 1-3 3H5l3 3m-3-3 3-3"/>',
+  box: '<path d="m12 2 9 5v10l-9 5-9-5V7Zm0 20V12l-9-5m9 5 9-5"/>',
+  folder: '<path d="M2 7V5a1 1 0 0 1 1-1h5l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/>',
+  settings: '<path d="m10 2-.8 2.4-2 .9-2.4-1.1L2 8l1.8 2.2V14L2 16l2.8 3.8 2.4-1.1 2 .9L10 22h4l.8-2.4 2-.9 2.4 1.1L22 16l-1.8-2.2V10L22 8l-2.8-3.8-2.4 1.1-2-.9L14 2Z"/><circle cx="12" cy="12" r="3.6"/>',
+  image: '<path d="M11 20H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v6M4 19l9-9 3 3m2 2v7m-3.5-3.5h7"/><circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 5v7l4 2"/>',
+  down: '<path d="m5 9 7 7 7-7"/>',
+  plus: '<path d="M12 4v16M4 12h16"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  dice: '<path d="m12 2 10 5.5v9L12 22 2 16.5v-9Zm0 20V13L2 7.5M12 13l10-5.5M9 7h.1m5.9 1h.1m-8 7h.1m9.7-2.5h.1m2 3h.1"/>',
+  chip: '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/><path d="M9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2m16-6h2m-2 6h2"/>',
+  fit: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5M9 12h6m-3-3v6"/>',
+  expand: '<path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6"/>',
+  rotate: '<path d="M20 5v5h-5m-11 9v-5h5m11-4a8.6 8.6 0 0 0-16-2m0 6a8.6 8.6 0 0 0 16 2"/>',
+  grid: '<rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M9 3v18m6-18v18M3 9h18M3 15h18"/>',
+  person: '<circle cx="12" cy="4" r="2.4"/><path d="M12 7v7m-9-3 3-2h12l3 2M8 22l1-5 3-3 3 3 1 5"/>',
+  code: '<path d="m8 5-7 7 7 7m8-14 7 7-7 7"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/>',
+  play: '<path d="m6 4 14 8-14 8Z" fill="currentColor"/>',
+  pause: '<path d="M8 5v14m8-14v14" stroke-width="3"/>',
+}
+export function icon(name) {
+  return '<svg viewBox="0 0 24 24" aria-hidden="true">' + paths[name] + '</svg>'
+}
+export function installIcons() {
+  for (const i of document.querySelectorAll('i[data-icon]')) i.innerHTML = icon(i.dataset.icon)
+}

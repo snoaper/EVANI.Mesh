@@ -1,0 +1,1865 @@
+[
+  {
+    "key": "evani-0",
+    "name": "Idle",
+    "category": "Poses",
+    "source": "Evani",
+    "seconds": 3.0333,
+    "loop": true,
+    "tags": "Idle"
+  },
+  {
+    "key": "evani-1",
+    "name": "Jump",
+    "category": "Agility",
+    "source": "Evani",
+    "seconds": 1.4333,
+    "loop": false,
+    "tags": "Jump"
+  },
+  {
+    "key": "evani-2",
+    "name": "Walk",
+    "category": "Locomotion",
+    "source": "Evani",
+    "seconds": 1.1,
+    "loop": true,
+    "tags": "Walk"
+  },
+  {
+    "key": "evani-3",
+    "name": "Wave",
+    "category": "Gestures",
+    "source": "Evani",
+    "seconds": 2.0333,
+    "loop": true,
+    "tags": "Wave"
+  },
+  {
+    "key": "evani-4",
+    "name": "Double greeting",
+    "category": "Gestures",
+    "source": "Evani",
+    "seconds": 3.2,
+    "loop": false,
+    "tags": "Double greeting"
+  },
+  {
+    "key": "q1-001",
+    "name": "Back flip",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.9333,
+    "loop": false,
+    "tags": "BackFlip"
+  },
+  {
+    "key": "q1-002",
+    "name": "Celebration",
+    "category": "Gestures",
+    "source": "Quaternius",
+    "seconds": 4.0,
+    "loop": false,
+    "tags": "Celebration"
+  },
+  {
+    "key": "q1-003",
+    "name": "Climb down",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.2667,
+    "loop": true,
+    "tags": "Climb Down Loop"
+  },
+  {
+    "key": "q1-004",
+    "name": "Climb enter",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.4667,
+    "loop": false,
+    "tags": "Climb Enter"
+  },
+  {
+    "key": "q1-005",
+    "name": "Climb exit",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.4667,
+    "loop": false,
+    "tags": "Climb Exit"
+  },
+  {
+    "key": "q1-006",
+    "name": "Climb idle",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 2.9333,
+    "loop": true,
+    "tags": "Climb Idle Loop"
+  },
+  {
+    "key": "q1-007",
+    "name": "Climb left",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.8667,
+    "loop": true,
+    "tags": "Climb Left Loop"
+  },
+  {
+    "key": "q1-008",
+    "name": "Climb right",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.8667,
+    "loop": true,
+    "tags": "Climb Right Loop"
+  },
+  {
+    "key": "q1-009",
+    "name": "Climb up",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.2667,
+    "loop": true,
+    "tags": "Climb Up Loop"
+  },
+  {
+    "key": "q1-010",
+    "name": "Climb ledge",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.6333,
+    "loop": false,
+    "tags": "ClimbLedge"
+  },
+  {
+    "key": "q1-011",
+    "name": "Counter angry",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": false,
+    "tags": "Counter Angry"
+  },
+  {
+    "key": "q1-012",
+    "name": "Counter enter",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 1.1667,
+    "loop": false,
+    "tags": "Counter Enter"
+  },
+  {
+    "key": "q1-013",
+    "name": "Counter exit",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 1.1667,
+    "loop": false,
+    "tags": "Counter Exit"
+  },
+  {
+    "key": "q1-014",
+    "name": "Counter give",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 4.3667,
+    "loop": false,
+    "tags": "Counter Give"
+  },
+  {
+    "key": "q1-015",
+    "name": "Counter idle",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 2.6667,
+    "loop": true,
+    "tags": "Counter Idle Loop"
+  },
+  {
+    "key": "q1-016",
+    "name": "Counter show",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 4.6667,
+    "loop": false,
+    "tags": "Counter Show"
+  },
+  {
+    "key": "q1-017",
+    "name": "Crawl backward",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": true,
+    "tags": "Crawl Bwd Loop"
+  },
+  {
+    "key": "q1-018",
+    "name": "Crawl enter",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.1333,
+    "loop": false,
+    "tags": "Crawl Enter"
+  },
+  {
+    "key": "q1-019",
+    "name": "Crawl exit",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": false,
+    "tags": "Crawl Exit"
+  },
+  {
+    "key": "q1-020",
+    "name": "Crawl forward",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.1667,
+    "loop": true,
+    "tags": "Crawl Fwd Loop"
+  },
+  {
+    "key": "q1-021",
+    "name": "Crawl idle",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.3333,
+    "loop": true,
+    "tags": "Crawl Idle Loop"
+  },
+  {
+    "key": "q1-022",
+    "name": "Crawl left",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 1.2667,
+    "loop": true,
+    "tags": "Crawl Left Loop"
+  },
+  {
+    "key": "q1-023",
+    "name": "Crawl right",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 1.2667,
+    "loop": true,
+    "tags": "Crawl Right Loop"
+  },
+  {
+    "key": "q1-024",
+    "name": "Crouch backward left",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": true,
+    "tags": "Crouch Bwd L Loop"
+  },
+  {
+    "key": "q1-025",
+    "name": "Crouch backward",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": true,
+    "tags": "Crouch Bwd Loop"
+  },
+  {
+    "key": "q1-026",
+    "name": "Crouch backward right",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.4,
+    "loop": true,
+    "tags": "Crouch Bwd R Loop"
+  },
+  {
+    "key": "q1-027",
+    "name": "Crouch enter",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 0.8333,
+    "loop": false,
+    "tags": "Crouch Enter"
+  },
+  {
+    "key": "q1-028",
+    "name": "Crouch exit",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 0.8333,
+    "loop": false,
+    "tags": "Crouch Exit"
+  },
+  {
+    "key": "q1-029",
+    "name": "Crouch forward left",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": true,
+    "tags": "Crouch Fwd L Loop"
+  },
+  {
+    "key": "q1-030",
+    "name": "Crouch forward",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": true,
+    "tags": "Crouch Fwd Loop"
+  },
+  {
+    "key": "q1-031",
+    "name": "Crouch forward right",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": true,
+    "tags": "Crouch Fwd R Loop"
+  },
+  {
+    "key": "q1-032",
+    "name": "Crouch idle",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.9333,
+    "loop": true,
+    "tags": "Crouch Idle Loop"
+  },
+  {
+    "key": "q1-033",
+    "name": "Crouch left",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": true,
+    "tags": "Crouch Left Loop"
+  },
+  {
+    "key": "q1-034",
+    "name": "Crouch right",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": true,
+    "tags": "Crouch Right Loop"
+  },
+  {
+    "key": "q1-035",
+    "name": "Crying",
+    "category": "Gestures",
+    "source": "Quaternius",
+    "seconds": 4.8333,
+    "loop": false,
+    "tags": "Crying"
+  },
+  {
+    "key": "q1-036",
+    "name": "Dance",
+    "category": "Gestures",
+    "source": "Quaternius",
+    "seconds": 1.0,
+    "loop": true,
+    "tags": "Dance Loop"
+  },
+  {
+    "key": "q1-037",
+    "name": "Death 01",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 2.4,
+    "loop": false,
+    "tags": "Death01"
+  },
+  {
+    "key": "q1-038",
+    "name": "Death 02",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 2.4667,
+    "loop": false,
+    "tags": "Death02"
+  },
+  {
+    "key": "q1-039",
+    "name": "Dodge left",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.3,
+    "loop": false,
+    "tags": "Dodge Left"
+  },
+  {
+    "key": "q1-040",
+    "name": "Dodge right",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.3,
+    "loop": false,
+    "tags": "Dodge Right"
+  },
+  {
+    "key": "q1-041",
+    "name": "Drink",
+    "category": "Gestures",
+    "source": "Quaternius",
+    "seconds": 3.0,
+    "loop": false,
+    "tags": "Drink"
+  },
+  {
+    "key": "q1-042",
+    "name": "Driving",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 1.6667,
+    "loop": true,
+    "tags": "Driving Loop"
+  },
+  {
+    "key": "q1-043",
+    "name": "Fixing kneeling",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 5.2,
+    "loop": false,
+    "tags": "Fixing Kneeling"
+  },
+  {
+    "key": "q1-044",
+    "name": "Ground sit enter",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": false,
+    "tags": "GroundSit Enter"
+  },
+  {
+    "key": "q1-045",
+    "name": "Ground sit exit",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.1667,
+    "loop": false,
+    "tags": "GroundSit Exit"
+  },
+  {
+    "key": "q1-046",
+    "name": "Ground sit idle",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "GroundSit Idle Loop"
+  },
+  {
+    "key": "q1-047",
+    "name": "Hit chest",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.3333,
+    "loop": false,
+    "tags": "Hit Chest"
+  },
+  {
+    "key": "q1-048",
+    "name": "Hit head",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.4333,
+    "loop": false,
+    "tags": "Hit Head"
+  },
+  {
+    "key": "q1-049",
+    "name": "Hit shoulder left",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.5333,
+    "loop": false,
+    "tags": "Hit Shoulder L"
+  },
+  {
+    "key": "q1-050",
+    "name": "Hit shoulder right",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.5,
+    "loop": false,
+    "tags": "Hit Shoulder R"
+  },
+  {
+    "key": "q1-051",
+    "name": "Hit stomach",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.6667,
+    "loop": false,
+    "tags": "Hit Stomach"
+  },
+  {
+    "key": "q1-052",
+    "name": "Idle look around",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 4.6,
+    "loop": true,
+    "tags": "Idle LookAround Loop"
+  },
+  {
+    "key": "q1-053",
+    "name": "Idle",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": true,
+    "tags": "Idle Loop"
+  },
+  {
+    "key": "q1-054",
+    "name": "Idle paper",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 3.1333,
+    "loop": false,
+    "tags": "Idle Paper"
+  },
+  {
+    "key": "q1-055",
+    "name": "Idle rock",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 3.1333,
+    "loop": false,
+    "tags": "Idle Rock"
+  },
+  {
+    "key": "q1-056",
+    "name": "Idle scissors",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 3.1333,
+    "loop": false,
+    "tags": "Idle Scissors"
+  },
+  {
+    "key": "q1-057",
+    "name": "Idle talking",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.9333,
+    "loop": true,
+    "tags": "Idle Talking Loop"
+  },
+  {
+    "key": "q1-058",
+    "name": "Idle tired",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.3,
+    "loop": true,
+    "tags": "Idle Tired Loop"
+  },
+  {
+    "key": "q1-059",
+    "name": "Idle torch",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 1.2667,
+    "loop": true,
+    "tags": "Idle Torch Loop"
+  },
+  {
+    "key": "q1-060",
+    "name": "Interact",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": false,
+    "tags": "Interact"
+  },
+  {
+    "key": "q1-061",
+    "name": "Jog backward left",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.9333,
+    "loop": true,
+    "tags": "Jog Bwd L Loop"
+  },
+  {
+    "key": "q1-062",
+    "name": "Jog backward",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.9333,
+    "loop": true,
+    "tags": "Jog Bwd Loop"
+  },
+  {
+    "key": "q1-063",
+    "name": "Jog backward right",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.9333,
+    "loop": true,
+    "tags": "Jog Bwd R Loop"
+  },
+  {
+    "key": "q1-064",
+    "name": "Jog forward left",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.9333,
+    "loop": true,
+    "tags": "Jog Fwd L Loop"
+  },
+  {
+    "key": "q1-065",
+    "name": "Jog forward lean left",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.9333,
+    "loop": true,
+    "tags": "Jog Fwd LeanL Loop"
+  },
+  {
+    "key": "q1-066",
+    "name": "Jog forward lean right",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.9333,
+    "loop": true,
+    "tags": "Jog Fwd LeanR Loop"
+  },
+  {
+    "key": "q1-067",
+    "name": "Jog forward",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.9333,
+    "loop": true,
+    "tags": "Jog Fwd Loop"
+  },
+  {
+    "key": "q1-068",
+    "name": "Jog forward right",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.9333,
+    "loop": true,
+    "tags": "Jog Fwd R Loop"
+  },
+  {
+    "key": "q1-069",
+    "name": "Jog left",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.9333,
+    "loop": true,
+    "tags": "Jog Left Loop"
+  },
+  {
+    "key": "q1-070",
+    "name": "Jog right",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.9333,
+    "loop": true,
+    "tags": "Jog Right Loop"
+  },
+  {
+    "key": "q1-071",
+    "name": "Jump land",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.2667,
+    "loop": false,
+    "tags": "Jump Land"
+  },
+  {
+    "key": "q1-072",
+    "name": "Jump",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": true,
+    "tags": "Jump Loop"
+  },
+  {
+    "key": "q1-073",
+    "name": "Jump start",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": false,
+    "tags": "Jump Start"
+  },
+  {
+    "key": "q1-074",
+    "name": "Kick",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 1.1,
+    "loop": false,
+    "tags": "Kick"
+  },
+  {
+    "key": "q1-075",
+    "name": "Pick up kneeling",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 1.9333,
+    "loop": false,
+    "tags": "PickUp Kneeling"
+  },
+  {
+    "key": "q1-076",
+    "name": "Pick up table",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 0.8333,
+    "loop": false,
+    "tags": "PickUp Table"
+  },
+  {
+    "key": "q1-083",
+    "name": "Punch cross",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 1.0,
+    "loop": false,
+    "tags": "Punch Cross"
+  },
+  {
+    "key": "q1-084",
+    "name": "Punch jab",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.8667,
+    "loop": false,
+    "tags": "Punch Jab"
+  },
+  {
+    "key": "q1-085",
+    "name": "Punch kick enter",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.6667,
+    "loop": false,
+    "tags": "PunchKick Enter"
+  },
+  {
+    "key": "q1-086",
+    "name": "Punch kick exit",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.6667,
+    "loop": false,
+    "tags": "PunchKick Exit"
+  },
+  {
+    "key": "q1-087",
+    "name": "Push enter",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 0.6667,
+    "loop": false,
+    "tags": "Push Enter"
+  },
+  {
+    "key": "q1-088",
+    "name": "Push exit",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 1.2,
+    "loop": false,
+    "tags": "Push Exit"
+  },
+  {
+    "key": "q1-089",
+    "name": "Push",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 2.6667,
+    "loop": true,
+    "tags": "Push Loop"
+  },
+  {
+    "key": "q1-090",
+    "name": "Roll",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.4667,
+    "loop": false,
+    "tags": "Roll"
+  },
+  {
+    "key": "q1-091",
+    "name": "Sitting enter",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 1.3,
+    "loop": false,
+    "tags": "Sitting Enter"
+  },
+  {
+    "key": "q1-092",
+    "name": "Sitting exit",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 1.0333,
+    "loop": false,
+    "tags": "Sitting Exit"
+  },
+  {
+    "key": "q1-093",
+    "name": "Sitting idle 02",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": true,
+    "tags": "Sitting Idle02 Loop"
+  },
+  {
+    "key": "q1-094",
+    "name": "Sitting idle 03",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 4.1667,
+    "loop": true,
+    "tags": "Sitting Idle03 Loop"
+  },
+  {
+    "key": "q1-095",
+    "name": "Sitting idle",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 1.6667,
+    "loop": true,
+    "tags": "Sitting Idle Loop"
+  },
+  {
+    "key": "q1-096",
+    "name": "Sitting nodding",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.9333,
+    "loop": true,
+    "tags": "Sitting Nodding Loop"
+  },
+  {
+    "key": "q1-097",
+    "name": "Sitting talking",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.9333,
+    "loop": true,
+    "tags": "Sitting Talking Loop"
+  },
+  {
+    "key": "q1-098",
+    "name": "Spell double enter",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.6333,
+    "loop": false,
+    "tags": "Spell Double Enter"
+  },
+  {
+    "key": "q1-099",
+    "name": "Spell double exit",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.6333,
+    "loop": false,
+    "tags": "Spell Double Exit"
+  },
+  {
+    "key": "q1-100",
+    "name": "Spell double idle",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 2.1,
+    "loop": true,
+    "tags": "Spell Double Idle Loop"
+  },
+  {
+    "key": "q1-102",
+    "name": "Spell simple enter",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.5333,
+    "loop": false,
+    "tags": "Spell Simple Enter"
+  },
+  {
+    "key": "q1-103",
+    "name": "Spell simple exit",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.4333,
+    "loop": false,
+    "tags": "Spell Simple Exit"
+  },
+  {
+    "key": "q1-104",
+    "name": "Spell simple idle",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 2.1,
+    "loop": true,
+    "tags": "Spell Simple Idle Loop"
+  },
+  {
+    "key": "q1-106",
+    "name": "Sprint enter",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.8667,
+    "loop": false,
+    "tags": "Sprint Enter"
+  },
+  {
+    "key": "q1-107",
+    "name": "Sprint exit",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.6667,
+    "loop": false,
+    "tags": "Sprint Exit"
+  },
+  {
+    "key": "q1-108",
+    "name": "Sprint",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.6667,
+    "loop": true,
+    "tags": "Sprint Loop"
+  },
+  {
+    "key": "q1-109",
+    "name": "Swim forward",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Swim Fwd Loop"
+  },
+  {
+    "key": "q1-110",
+    "name": "Swim idle",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 3.3333,
+    "loop": true,
+    "tags": "Swim Idle Loop"
+  },
+  {
+    "key": "q1-116",
+    "name": "Turn 90 left",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": false,
+    "tags": "Turn90 L"
+  },
+  {
+    "key": "q1-117",
+    "name": "Turn 90 right",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": false,
+    "tags": "Turn90 R"
+  },
+  {
+    "key": "q1-118",
+    "name": "Walk formal",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Walk Formal Loop"
+  },
+  {
+    "key": "q1-119",
+    "name": "Walk",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Walk Loop"
+  },
+  {
+    "key": "q2-001",
+    "name": "Bandage",
+    "category": "Gestures",
+    "source": "Quaternius",
+    "seconds": 0.6667,
+    "loop": true,
+    "tags": "Bandage Loop"
+  },
+  {
+    "key": "q2-008",
+    "name": "Chest open",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 1.3667,
+    "loop": false,
+    "tags": "Chest Open"
+  },
+  {
+    "key": "q2-009",
+    "name": "Climb up 1 m",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.6667,
+    "loop": false,
+    "tags": "ClimbUp 1m"
+  },
+  {
+    "key": "q2-010",
+    "name": "Climb up 2 m",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.3,
+    "loop": false,
+    "tags": "ClimbUp 2m"
+  },
+  {
+    "key": "q2-011",
+    "name": "Consume",
+    "category": "Gestures",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": false,
+    "tags": "Consume"
+  },
+  {
+    "key": "q2-012",
+    "name": "Double jump",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.9,
+    "loop": false,
+    "tags": "DoubleJump"
+  },
+  {
+    "key": "q2-013",
+    "name": "Farm harvest",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": false,
+    "tags": "Farm Harvest"
+  },
+  {
+    "key": "q2-014",
+    "name": "Farm picking tree",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 2.2333,
+    "loop": false,
+    "tags": "Farm PickingTree"
+  },
+  {
+    "key": "q2-015",
+    "name": "Farm plant seed",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 2.7667,
+    "loop": false,
+    "tags": "Farm PlantSeed"
+  },
+  {
+    "key": "q2-016",
+    "name": "Farm scattering seeds",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 1.5667,
+    "loop": false,
+    "tags": "Farm ScatteringSeeds"
+  },
+  {
+    "key": "q2-017",
+    "name": "Farm watering",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 3.8,
+    "loop": false,
+    "tags": "Farm Watering"
+  },
+  {
+    "key": "q2-018",
+    "name": "Fish cast",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 1.8333,
+    "loop": false,
+    "tags": "Fish Cast"
+  },
+  {
+    "key": "q2-019",
+    "name": "Fish cast idle",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 2.3333,
+    "loop": true,
+    "tags": "Fish Cast Idle Loop"
+  },
+  {
+    "key": "q2-020",
+    "name": "Fish overhead idle",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 2.3333,
+    "loop": true,
+    "tags": "Fish OH Idle Loop"
+  },
+  {
+    "key": "q2-021",
+    "name": "Fish reel",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 2.3,
+    "loop": false,
+    "tags": "Fish Reel"
+  },
+  {
+    "key": "q2-022",
+    "name": "Fish reel failed",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 2.7667,
+    "loop": false,
+    "tags": "Fish Reel Failed"
+  },
+  {
+    "key": "q2-023",
+    "name": "Get off wall 2 m",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.6333,
+    "loop": false,
+    "tags": "GetOffWall 2m"
+  },
+  {
+    "key": "q2-024",
+    "name": "Hit knockback",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.8333,
+    "loop": false,
+    "tags": "Hit Knockback"
+  },
+  {
+    "key": "q2-025",
+    "name": "Idle fold arms",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": true,
+    "tags": "Idle FoldArms Loop"
+  },
+  {
+    "key": "q2-026",
+    "name": "Idle lantern",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": true,
+    "tags": "Idle Lantern Loop"
+  },
+  {
+    "key": "q2-027",
+    "name": "Idle no",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": true,
+    "tags": "Idle No Loop"
+  },
+  {
+    "key": "q2-028",
+    "name": "Idle rail call",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": false,
+    "tags": "Idle Rail Call"
+  },
+  {
+    "key": "q2-029",
+    "name": "Idle rail",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": true,
+    "tags": "Idle Rail Loop"
+  },
+  {
+    "key": "q2-030",
+    "name": "Idle shield break",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 1.0667,
+    "loop": false,
+    "tags": "Idle Shield Break"
+  },
+  {
+    "key": "q2-031",
+    "name": "Idle shield",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": true,
+    "tags": "Idle Shield Loop"
+  },
+  {
+    "key": "q2-032",
+    "name": "Idle talking phone",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 2.9333,
+    "loop": true,
+    "tags": "Idle TalkingPhone Loop"
+  },
+  {
+    "key": "q2-033",
+    "name": "Idle to lay",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 3.0,
+    "loop": false,
+    "tags": "IdleToLay"
+  },
+  {
+    "key": "q2-034",
+    "name": "Jog to flip",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.2,
+    "loop": false,
+    "tags": "JogToFlip"
+  },
+  {
+    "key": "q2-035",
+    "name": "Kip up",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.1667,
+    "loop": false,
+    "tags": "KipUp"
+  },
+  {
+    "key": "q2-036",
+    "name": "Lay to idle",
+    "category": "Poses",
+    "source": "Quaternius",
+    "seconds": 1.5333,
+    "loop": false,
+    "tags": "LayToIdle"
+  },
+  {
+    "key": "q2-037",
+    "name": "Lift air",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.4667,
+    "loop": false,
+    "tags": "LiftAir"
+  },
+  {
+    "key": "q2-038",
+    "name": "Lift air fall",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.9333,
+    "loop": false,
+    "tags": "LiftAir Fall"
+  },
+  {
+    "key": "q2-039",
+    "name": "Lift air fall air",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 1.3,
+    "loop": true,
+    "tags": "LiftAir Fall Air Loop"
+  },
+  {
+    "key": "q2-040",
+    "name": "Lift air fall impact",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.6667,
+    "loop": false,
+    "tags": "LiftAir Fall Impact"
+  },
+  {
+    "key": "q2-041",
+    "name": "Lift air hit left",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.5,
+    "loop": false,
+    "tags": "LiftAir Hit L"
+  },
+  {
+    "key": "q2-042",
+    "name": "Lift air hit right",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.5,
+    "loop": false,
+    "tags": "LiftAir Hit R"
+  },
+  {
+    "key": "q2-043",
+    "name": "Lift air idle",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": true,
+    "tags": "LiftAir Idle Loop"
+  },
+  {
+    "key": "q2-044",
+    "name": "Melee combo",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 2.2667,
+    "loop": false,
+    "tags": "Melee Combo"
+  },
+  {
+    "key": "q2-045",
+    "name": "Melee hook",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.4667,
+    "loop": false,
+    "tags": "Melee Hook"
+  },
+  {
+    "key": "q2-046",
+    "name": "Melee hook recovery",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.6,
+    "loop": false,
+    "tags": "Melee Hook Rec"
+  },
+  {
+    "key": "q2-047",
+    "name": "Melee knee",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.8667,
+    "loop": false,
+    "tags": "Melee Knee"
+  },
+  {
+    "key": "q2-048",
+    "name": "Melee knee recovery",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.2333,
+    "loop": false,
+    "tags": "Melee Knee Rec"
+  },
+  {
+    "key": "q2-049",
+    "name": "Melee uppercut",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 1.0667,
+    "loop": false,
+    "tags": "Melee Uppercut"
+  },
+  {
+    "key": "q2-050",
+    "name": "Mining",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 0.9,
+    "loop": true,
+    "tags": "Mining Loop"
+  },
+  {
+    "key": "q2-051",
+    "name": "Monster transformation",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 2.2333,
+    "loop": false,
+    "tags": "MonsterTransformation"
+  },
+  {
+    "key": "q2-052",
+    "name": "Ninja jump double",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.9,
+    "loop": false,
+    "tags": "NinjaJump Double"
+  },
+  {
+    "key": "q2-053",
+    "name": "Ninja jump idle",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": true,
+    "tags": "NinjaJump Idle Loop"
+  },
+  {
+    "key": "q2-054",
+    "name": "Ninja jump land",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 1.2667,
+    "loop": false,
+    "tags": "NinjaJump Land"
+  },
+  {
+    "key": "q2-055",
+    "name": "Ninja jump start",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.9667,
+    "loop": false,
+    "tags": "NinjaJump Start"
+  },
+  {
+    "key": "q2-056",
+    "name": "Overhand throw",
+    "category": "Gestures",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": false,
+    "tags": "OverhandThrow"
+  },
+  {
+    "key": "q2-057",
+    "name": "Safety vault",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": false,
+    "tags": "SafetyVault"
+  },
+  {
+    "key": "q2-058",
+    "name": "Shield dash",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 1.1,
+    "loop": false,
+    "tags": "Shield Dash"
+  },
+  {
+    "key": "q2-059",
+    "name": "Shield one shot",
+    "category": "Action",
+    "source": "Quaternius",
+    "seconds": 0.8333,
+    "loop": false,
+    "tags": "Shield OneShot"
+  },
+  {
+    "key": "q2-060",
+    "name": "Slide exit",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.5,
+    "loop": false,
+    "tags": "Slide Exit"
+  },
+  {
+    "key": "q2-061",
+    "name": "Slide",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": true,
+    "tags": "Slide Loop"
+  },
+  {
+    "key": "q2-062",
+    "name": "Slide start",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.8333,
+    "loop": false,
+    "tags": "Slide Start"
+  },
+  {
+    "key": "q2-063",
+    "name": "Sprint shield",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.6667,
+    "loop": true,
+    "tags": "Sprint Shield Loop"
+  },
+  {
+    "key": "q2-064",
+    "name": "Step up",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 0.6667,
+    "loop": false,
+    "tags": "StepUp"
+  },
+  {
+    "key": "q2-065",
+    "name": "Surprise",
+    "category": "Gestures",
+    "source": "Quaternius",
+    "seconds": 2.4667,
+    "loop": false,
+    "tags": "Surprise"
+  },
+  {
+    "key": "q2-097",
+    "name": "Tree chopping",
+    "category": "Activities",
+    "source": "Quaternius",
+    "seconds": 0.9667,
+    "loop": true,
+    "tags": "TreeChopping Loop"
+  },
+  {
+    "key": "q2-098",
+    "name": "Turn 180 left",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.6667,
+    "loop": false,
+    "tags": "Turn180 L"
+  },
+  {
+    "key": "q2-099",
+    "name": "Turn 180 right",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.6667,
+    "loop": false,
+    "tags": "Turn180 R"
+  },
+  {
+    "key": "q2-100",
+    "name": "Walk backward left",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Walk Bwd L Loop"
+  },
+  {
+    "key": "q2-101",
+    "name": "Walk backward",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Walk Bwd Loop"
+  },
+  {
+    "key": "q2-102",
+    "name": "Walk backward right",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Walk Bwd R Loop"
+  },
+  {
+    "key": "q2-103",
+    "name": "Walk carry",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 2.0,
+    "loop": true,
+    "tags": "Walk Carry Loop"
+  },
+  {
+    "key": "q2-104",
+    "name": "Walk forward left",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Walk Fwd L Loop"
+  },
+  {
+    "key": "q2-105",
+    "name": "Walk forward",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Walk Fwd Loop"
+  },
+  {
+    "key": "q2-106",
+    "name": "Walk forward right",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Walk Fwd R Loop"
+  },
+  {
+    "key": "q2-107",
+    "name": "Walk left",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Walk L Loop"
+  },
+  {
+    "key": "q2-108",
+    "name": "Walk right",
+    "category": "Locomotion",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Walk R Loop"
+  },
+  {
+    "key": "q2-109",
+    "name": "Wall run jump left",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": false,
+    "tags": "WallRun Jump L"
+  },
+  {
+    "key": "q2-110",
+    "name": "Wall run jump right",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": false,
+    "tags": "WallRun Jump R"
+  },
+  {
+    "key": "q2-111",
+    "name": "Wall run left",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": true,
+    "tags": "WallRun L Loop"
+  },
+  {
+    "key": "q2-112",
+    "name": "Wall run right",
+    "category": "Agility",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": true,
+    "tags": "WallRun R Loop"
+  },
+  {
+    "key": "q2-113",
+    "name": "Yes",
+    "category": "Gestures",
+    "source": "Quaternius",
+    "seconds": 2.5,
+    "loop": false,
+    "tags": "Yes"
+  },
+  {
+    "key": "q2-114",
+    "name": "Zombie bite",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 1.5,
+    "loop": false,
+    "tags": "Zombie Bite"
+  },
+  {
+    "key": "q2-115",
+    "name": "Zombie idle",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Zombie Idle Loop"
+  },
+  {
+    "key": "q2-116",
+    "name": "Zombie run backward left",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": true,
+    "tags": "Zombie Run Bwd L Loop"
+  },
+  {
+    "key": "q2-117",
+    "name": "Zombie run backward",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": true,
+    "tags": "Zombie Run Bwd Loop"
+  },
+  {
+    "key": "q2-118",
+    "name": "Zombie run backward right",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": true,
+    "tags": "Zombie Run Bwd R Loop"
+  },
+  {
+    "key": "q2-119",
+    "name": "Zombie run forward left",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": true,
+    "tags": "Zombie Run Fwd L Loop"
+  },
+  {
+    "key": "q2-120",
+    "name": "Zombie run forward",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": true,
+    "tags": "Zombie Run Fwd Loop"
+  },
+  {
+    "key": "q2-121",
+    "name": "Zombie run forward right",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": true,
+    "tags": "Zombie Run Fwd R Loop"
+  },
+  {
+    "key": "q2-122",
+    "name": "Zombie run left",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": true,
+    "tags": "Zombie Run L Loop"
+  },
+  {
+    "key": "q2-123",
+    "name": "Zombie run right",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 0.7333,
+    "loop": true,
+    "tags": "Zombie Run R Loop"
+  },
+  {
+    "key": "q2-124",
+    "name": "Zombie scratch",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 1.8,
+    "loop": false,
+    "tags": "Zombie Scratch"
+  },
+  {
+    "key": "q2-125",
+    "name": "Zombie spawn",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 2.8333,
+    "loop": false,
+    "tags": "Zombie Spawn"
+  },
+  {
+    "key": "q2-126",
+    "name": "Zombie walk backward left",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Zombie Walk Bwd L Loop"
+  },
+  {
+    "key": "q2-127",
+    "name": "Zombie walk backward",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Zombie Walk Bwd Loop"
+  },
+  {
+    "key": "q2-128",
+    "name": "Zombie walk backward right",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Zombie Walk Bwd R Loop"
+  },
+  {
+    "key": "q2-129",
+    "name": "Zombie walk forward left",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Zombie Walk Fwd L Loop"
+  },
+  {
+    "key": "q2-130",
+    "name": "Zombie walk forward",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Zombie Walk Fwd Loop"
+  },
+  {
+    "key": "q2-131",
+    "name": "Zombie walk forward right",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Zombie Walk Fwd R Loop"
+  },
+  {
+    "key": "q2-132",
+    "name": "Zombie walk left",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Zombie Walk L Loop"
+  },
+  {
+    "key": "q2-133",
+    "name": "Zombie walk right",
+    "category": "Fantasy",
+    "source": "Quaternius",
+    "seconds": 1.3333,
+    "loop": true,
+    "tags": "Zombie Walk R Loop"
+  }
+]

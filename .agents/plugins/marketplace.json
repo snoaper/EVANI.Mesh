@@ -1,0 +1,12 @@
+{
+  "name": "evani",
+  "interface": { "displayName": "Evani" },
+  "plugins": [
+    {
+      "name": "evani-mesh",
+      "source": { "source": "local", "path": "./codex/plugins/evani-mesh" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Design"
+    }
+  ]
+}

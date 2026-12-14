@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fff4d6">
+  <title>Evani Mesh</title>
+  <link rel="icon" href="/assets/cube.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="timeline.css">
+  <link rel="stylesheet" href="templates.css">
+  <link rel="stylesheet" href="evani.css">
+  <link rel="stylesheet" href="mix.css">
+  <link rel="stylesheet" href="rig.css">
+  <script defer src="dist/evani.js"></script>
+</head>
+<body>
+  <header>
+    <h1><span class="evani-dot" aria-hidden="true"></span>Evani Mesh</h1>
+    <div class="build-modes" role="group" aria-label="Model type">
+      <button id="standard-mode" aria-pressed="true" title="Create one model from an image or text">Standard</button>
+      <button id="mix-mode" aria-pressed="false" title="Build swappable parts and variations">Mix &amp; Match</button>
+    </div>
+    <div class="right">
+      <button id="health" title="Local engine status"><span class="dot"></span><span id="local">Connecting</span><code id="backend"></code></button>
+      <span class="divider"></span>
+      <button id="import"><i data-icon="folder"></i>Import GLB</button>
+      <input id="glb" type="file" accept=".glb,model/gltf-binary" hidden>
+      <button class="theme-switch">Dark</button>
+      <span class="divider"></span>
+      <button id="preferences" class="icon" aria-label="Settings" title="Settings"><i data-icon="settings"></i></button>
+    </div>
+  </header>
+  <div class="app">
+    <aside id="sidebar">
+      <nav aria-label="Workspace">
+        <button id="create-tab" aria-pressed="true"><i data-icon="box"></i>Create</button>
+        <button id="history-tab" aria-pressed="false"><i data-icon="clock"></i>History<span id="active" hidden></span></button>
+      </nav>
+      <section id="create" aria-label="Create">
+        <div class="controls">
+          <div class="seg" id="input-kind" role="group" aria-label="Create from">
+            <button id="image-tab" aria-pressed="true"><i data-icon="image"></i>Image</button>
+            <button id="text-tab" aria-pressed="false"><i data-icon="spark"></i>Text</button>
+          </div>
+          <div id="image-input">
+          <div class="source-heading"><label for="source">Source image</label><button id="paste-image" title="Paste an image from the clipboard"><i data-icon="clipboard"></i>Paste</button></div>
+          <div class="drop-area">
+            <button type="button" class="drop" id="drop">
+              <span id="drop-prompt"><i data-icon="image"></i><strong>Drop, paste or choose image</strong><small>PNG, JPG, WebP</small></span>
+              <img id="image" alt="Selected image" hidden>
+            </button>
+            <button id="clear" class="icon" title="Clear images" aria-label="Clear images" hidden><i data-icon="close"></i></button>
+          </div>
+          <input type="file" id="source" accept="image/png,image/jpeg,image/webp" hidden>
+          <div id="views" hidden><div id="angles"></div><button id="add-view"><i data-icon="plus"></i>Add angle</button></div>
+          <input type="file" id="extra" accept="image/png,image/jpeg,image/webp" multiple hidden>
+          <p id="file-name" hidden></p>
+          </div>
+          <div id="text-input" hidden>
+            <label for="object-prompt">Describe the model</label>
+            <textarea id="object-prompt" maxlength="1600" placeholder="A small ceramic planter shaped like an orange fox, with four little feet…" rows="5"></textarea>
+            <p class="muted" id="codex-hint">Codex makes the source image. Evani Mesh turns it into a local 3D model.</p>
+          </div>
+          <span class="label">Quality</span>
+          <div class="seg" id="quality" role="group" aria-label="Quality">
+            <button data-q="fast" aria-pressed="true" title="512 grid, 8 steps">Fast</button>
+            <button data-q="standard" aria-pressed="false" title="1024 cascade, 12 steps">Standard</button>
+            <button data-q="high" aria-pressed="false" title="1536 cascade, 12 steps">High</button>
+          </div>
+          <div class="row">
+            <label>Texture<span class="field"><select id="texture"><option value="1024">1024 px</option><option value="2048">2048 px</option><option value="4096">4096 px</option></select><i data-icon="down"></i></span></label>
+            <label for="seed">Seed<span class="field"><input type="number" id="seed" inputmode="numeric" min="0" max="2147483647" value="42"><button class="icon" aria-label="Random seed" title="Random seed" id="dice"><i data-icon="dice"></i></button></span></label>
+          </div>
+          <button class="primary" id="generate"><i data-icon="box"></i>Generate mesh</button>
+          <button class="primary" id="ask-image" hidden><i data-icon="spark"></i>Create with Codex</button>
+          <button class="resume-prompt" id="resume-prompt" hidden>Waiting for Codex · View request</button>
+          <p id="setup-hint" hidden>Import a GLB now or <button id="setup">set up generation</button>.</p>
+        </div>
+        <button id="engine"><i data-icon="chip"></i><strong>TRELLIS.2</strong><span class="divider"></span><span id="engine-status">Local engine</span></button>
+      </section>
+      <section id="history" aria-label="Model history" hidden>
+        <ol id="jobs"></ol>
+      </section>
+    </aside>
+    <main>
+      <section id="stage" aria-label="3D viewer">
+        <div id="viewport"></div>
+        <div id="handles" hidden>
+          <svg id="bone-lines" aria-hidden="true"></svg>
+          <div id="hot-joints"></div>
+          <div id="joint-axes"><svg id="axis-lines" aria-hidden="true"></svg></div>
+          <span id="joint-label"></span>
+          <div id="axis-toolbar">
+            <label title="Choose model axes, the joint’s local axes, or hide the handles">
+              <span><b>X</b><b>Y</b><b>Z</b></span>
+              <select id="axis-space" aria-label="Transform axes">
+                <option value="model">Model</option><option value="local">Local</option><option value="off">Off</option>
+              </select>
+            </label>
+            <output id="axis-value" hidden></output>
+          </div>
+        </div>
+        <div id="edit-view" hidden>
+          <div class="edit-title"><strong id="edit-model"></strong><button id="editor-size" aria-label="Download saved versions" title="Saved downloads and estimated size after saving"><i data-icon="download"></i><span></span></button></div>
+          <div><select id="review" aria-label="Review mesh"><option value="normal">Textured</option><option value="stretch">Stretch</option><option value="weights">Weights</option></select><label class="check"><input type="checkbox" id="show-joints" checked>Joints</label>
+            <button class="icon" title="Fit model" aria-label="Fit editor view" id="edit-fit"><i data-icon="fit"></i></button></div>
+        </div>
+        <div id="review-legend" hidden><span></span><span id="review-text"></span></div>
+        <div class="top-tools">
+          <div class="caption">
+            <div class="title-row"><h2 id="title">Evani Mesh</h2><span id="kind" hidden></span><button id="versions" aria-label="Download versions" title="File size and downloads" hidden><i data-icon="download"></i><span id="model-size"></span><i data-icon="down"></i></button></div>
+            <div id="stats"></div>
+          </div>
+          <div class="seg" id="shading" role="group" aria-label="Shading">
+            <button data-mode="textured" aria-pressed="true">Textured</button>
+            <button data-mode="clay" aria-pressed="false">Clay</button>
+            <button data-mode="wireframe" aria-pressed="false">Wireframe</button>
+          </div>
+        </div>
+        <div class="center" id="empty" hidden><i data-icon="box"></i><strong>Import a GLB or choose a source image</strong></div>
+        <div class="center" id="loading" role="status" hidden><span class="spinner"></span><span>Opening model…</span></div>
+        <div class="center" id="fallback" hidden><strong>WebGL 2 is unavailable</strong><p>You can still generate, convert and export models. For a live preview, open this local URL in a WebGL 2 browser.</p></div>
+        <div class="center" id="progress" role="status" aria-live="polite" hidden>
+          <img alt="" id="progress-image" hidden>
+          <div class="progress-label"><strong id="stage-name"></strong><code id="percent"></code></div>
+          <progress id="bar" max="1"></progress><button id="cancel">Cancel</button>
+        </div>
+        <div id="playback" hidden>
+          <button id="toggle-play" class="icon" title="Pause" aria-label="Pause"><i data-icon="pause"></i></button>
+          <select id="clips" aria-label="Animation"></select>
+          <input type="range" id="time" aria-label="Animation time" min="0" max="1" step=".001" value="0">
+          <button id="bones" aria-pressed="false">Bones</button>
+          <button id="manage-library" title="Manage previously attached library files" hidden>Manage</button>
+          <button id="still" hidden>Still</button>
+        </div>
+        <div id="viewer-tools" role="group" aria-label="View controls">
+          <button class="icon" id="fit" title="Fit model (F)" aria-label="Fit model"><i data-icon="fit"></i></button>
+          <button class="icon" id="spin" title="Turntable" aria-label="Turntable" aria-pressed="false"><i data-icon="rotate"></i></button>
+          <button class="icon" id="grid" title="Floor grid" aria-label="Floor grid" aria-pressed="true"><i data-icon="grid"></i></button>
+          <span class="divider"></span>
+          <button class="icon" id="expand" title="Expand viewer" aria-label="Expand viewer" aria-pressed="false"><i data-icon="expand"></i></button>
+        </div>
+        <div id="error" role="alert" hidden><span id="error-text"></span><button aria-label="Dismiss error" class="icon" id="dismiss"><i data-icon="close"></i></button></div>
+      </section>
+      <div id="actions">
+        <button id="rig" class="outline" disabled><i data-icon="person"></i><span>Set up rig</span></button>
+        <button id="adjust-rig" class="outline" aria-label="Edit rig" title="Edit rig" hidden><i data-icon="person"></i><span>Edit rig</span></button>
+        <button id="edit" class="outline" hidden aria-label="Edit motion" title="Edit motion"><i data-icon="motion"></i><span>Edit motion</span></button>
+        <button id="library" class="outline" aria-label="Templates" title="Animation templates" hidden><i data-icon="tiles"></i><span>Templates</span></button>
+        <button id="analyze" class="outline" aria-label="Analyze" title="Mesh and animation analysis" disabled><i data-icon="pulse"></i><span>Analyze</span></button>
+        <button id="code" class="outline" aria-label="Convert to code" disabled><i data-icon="code"></i><span>Convert to code</span></button>
+        <div class="exporter">
+          <button id="export" disabled aria-expanded="false" aria-controls="formats"><i data-icon="download"></i>Export<span class="divider"></span><i data-icon="down"></i></button>
+          <div id="formats" hidden></div>
+        </div>
+      </div>
+      <section id="timeline" aria-label="Animation timeline" hidden>
+        <div id="resize-timeline" tabindex="0" role="separator" aria-label="Timeline height" aria-orientation="horizontal" title="Drag to resize the timeline. Double-click to reset."></div>
+        <div class="transport">
+          <button id="prev-key" class="icon" aria-label="Previous keyframe" title="Previous keyframe"><i data-icon="previous"></i></button>
+          <button id="editor-play" class="icon" aria-label="Play preview" title="Play preview (space)"><i data-icon="play"></i></button>
+          <button id="next-key" class="icon" aria-label="Next keyframe" title="Next keyframe"><i data-icon="next"></i></button>
+          <code id="clock"></code>
+          <button id="loop" class="icon" title="Loop" aria-label="Loop" aria-pressed="true"><i data-icon="loop"></i></button>
+          <div class="sheet-legend">
+            <span class="source-swatch">Motion</span><span class="follow-swatch">Inherited</span>
+            <span class="edit-swatch">Your key</span><span class="time-swatch">Timing</span>
+          </div>
+          <button id="timeline-help" class="icon" aria-label="How to edit the timeline" title="Timeline controls"><i data-icon="help"></i></button>
+          <button id="add-key" class="outline" title="Key this joint at the playhead or remove its current key"><i data-icon="diamond"></i><span>Add key</span></button>
+          <button id="expand-timeline" class="icon" title="Expand timeline" aria-label="Expand timeline" aria-pressed="false"><i data-icon="expand"></i></button>
+        </div>
+        <div id="lane-scroll" aria-label="Joint tracks" role="region">
+          <div id="lane-content">
+            <div class="lane-header">
+              <div id="row-tools">
+                <select id="filter-tracks" aria-label="Show joint tracks">
+                  <option value="all">All joints</option><option value="motion">Moving</option>
+                  <option value="edited">Edited</option><option value="one">Selected</option>
+                </select>
+                <button id="zoom-timeline" aria-label="Zoom timeline" title="Zoom around the playhead">1×</button>
+              </div>
+              <div id="ruler">
+                <div id="ticks"></div>
+                <div id="track"></div>
+                <div id="playhead"><span></span></div>
+                <input type="range" id="scrub" aria-label="Edit frame" min="0" max="90" value="0" step="1">
+              </div>
+            </div>
+            <div id="joint-rows"></div>
+            <div id="simple-keys"></div>
+            <div id="vertical-playhead" aria-hidden="true"></div>
+            <p id="no-tracks" hidden>No matching rows. Choose All joints or add a key.</p>
+          </div>
+        </div>
+      </section>
+      <section id="rig-trial" aria-label="Test the rig" hidden>
+        <label for="rig-trial-mode">Test rig</label>
+        <select id="rig-trial-mode"></select>
+        <select id="bend-axis" aria-label="Bend axis"><option>X</option><option>Y</option><option selected>Z</option></select>
+        <button id="rig-trial-play" class="icon" aria-label="Play rig test"><i data-icon="play"></i></button>
+        <input type="range" min="-110" max="110" step="1" value="0" id="rig-scrub" aria-label="Test position">
+        <output id="trial-value"></output>
+        <button class="outline" id="rest-pose">Rest pose</button>
+      </section>
+    </main>
+  </div>
+  <section id="editor-header" hidden>
+    <div><b class="evani-dot" aria-hidden="true"></b><strong>Evani Mesh</strong><span>Motion editor</span></div>
+    <section class="seg" id="editor-view-mode" role="group" aria-label="Editor detail">
+      <button id="simple-view" aria-pressed="true" title="One timeline for your adjustments">Simple</button>
+      <button id="advanced-view" aria-pressed="false" title="Show movement and timing for every joint">Advanced</button>
+    </section>
+    <button class="outline" id="close-editor" aria-label="Cancel" title="Cancel"><i data-icon="close"></i><span>Cancel</span></button><button class="primary" id="save-clip" disabled>Save clip</button>
+    <button class="primary" id="save-pivots" hidden>Save rig copy</button>
+  </section>
+  <aside id="motion-inspector" hidden>
+    <nav aria-label="Motion tools">
+      <button id="adjust-tab" aria-pressed="true"><i data-icon="adjust"></i>Adjust</button>
+      <button id="interact-tab" aria-pressed="false">Interact</button>
+      <button id="author-tab" aria-pressed="false"><i data-icon="spark"></i>Codex</button>
+    </nav>
+    <div id="edit-panel">
+      <div class="clip-fields">
+        <div class="clip-picker"><div><label for="edit-clip">Clip</label><button id="editor-library" title="Animation templates"><i data-icon="tiles"></i>Templates</button></div><select id="edit-clip"></select></div>
+        <label id="joint-control">Joint<select id="joint"></select></label>
+      </div>
+      <section id="pivot-panel" hidden>
+        <p>Drag the pivot to change where the joint bends. Check it below before saving.</p>
+        <fieldset id="pivot-coords"><legend>Joint position</legend>
+          <label>X<input type="number" step="any" id="pivot-x" aria-label="Rig X"></label>
+          <label>Y<input type="number" step="any" id="pivot-y" aria-label="Rig Y"></label>
+          <label>Z<input type="number" step="any" id="pivot-z" aria-label="Rig Z"></label>
+        </fieldset>
+        <label class="check" id="mirror-label"><input type="checkbox" id="rig-mirror">Mirror left and right</label>
+        <label class="check"><input type="checkbox" id="rig-chain">Move children too</label>
+        <label class="check" id="presets-label"><input type="checkbox" id="rig-presets">Add starter clips on save</label>
+        <div id="pivot-summary" role="status">No changes</div>
+        <button class="outline" id="reset-pivot">Reset pivot</button>
+        <p class="note">Joint positions use model units. Rest geometry and existing clips are preserved. Check any hand and foot contacts again.</p>
+      </section>
+      <section id="adjust">
+        <p id="drag-tip" class="muted">Drag the orange joint in the viewport.</p>
+        <div class="seg" id="edit-type" role="group" aria-label="Joint tool">
+          <button id="move" aria-pressed="true">Move</button>
+          <button id="rotate" aria-pressed="false">Rotate</button>
+        </div>
+        <label class="check" id="pin-label"><input type="checkbox" id="pin"><span>Keep wrist in place</span></label>
+        <div id="rotations" hidden>
+          <label>X<input type="range" min="-180" max="180" value="0" id="rx"><output>0°</output></label>
+          <label>Y<input type="range" min="-180" max="180" value="0" id="ry"><output>0°</output></label>
+          <label>Z<input type="range" min="-180" max="180" value="0" id="rz"><output>0°</output></label>
+        </div>
+        <div class="duration-control">
+          <div><label for="scope">Apply to</label><button id="scope-key" title="Jump to the selected key" disabled>Auto-key</button></div>
+          <select id="scope" aria-describedby="blend-hint">
+            <option value="clip">Whole clip</option><option value="from">From this frame</option>
+            <option value="range">Frame range</option><option value="nearby">Nearby frames</option>
+          </select>
+        </div>
+        <div id="hold-limits" hidden>
+          <label>First frame<span><input type="number" id="range-start" value="0" min="0"><button id="range-in" aria-label="Start at playhead" title="Set the first frame to the playhead"><i data-icon="in"></i></button></span></label>
+          <label>Last frame<span><input type="number" id="range-stop" value="30" min="0"><button id="range-out" aria-label="End at playhead" title="Set the last frame to the playhead"><i data-icon="out"></i></button></span></label>
+        </div>
+        <label id="blend-label" for="blend" hidden><span>Ease</span><output id="blend-value">8 frames</output></label>
+        <input aria-label="Blend in frames" type="range" id="blend" min="0" max="60" value="8" step="1" hidden>
+        <p class="muted" id="blend-hint">The correction follows the motion for the entire clip.</p>
+        <div id="timing-tools" hidden>
+          <label for="row-shift">Shift motion</label>
+          <span><button id="earlier" aria-label="Shift motion one frame earlier">−</button><input id="row-shift" type="number" value="0" title="Original motion offset in frames"><button id="later" aria-label="Shift motion one frame later">+</button></span>
+          <button id="reset-timing" title="Restore this joint’s original timing">Reset timing</button>
+        </div>
+        <button id="reset-joint" class="outline"><i data-icon="rotate"></i>Reset joint</button>
+      </section>
+      <section id="author" hidden>
+        <label for="motion-prompt">Describe the motion</label>
+        <textarea id="motion-prompt" rows="5" maxlength="1600" placeholder="Make a gentle two-second greeting. Raise the right arm, wave twice and lower it."></textarea>
+        <p class="muted">Codex can start from the selected clip or the rest pose. Your original stays available.</p>
+        <button class="primary" id="ask-motion"><i data-icon="spark"></i>Animate with Codex</button>
+      </section>
+      <section id="interaction" hidden>
+        <form id="contact-form">
+          <label>Interaction<select id="action-kind"><option value="stairs">Climb stairs</option><option value="door">Open a door</option><option value="car_door">Open a car door</option></select></label>
+          <div class="contact-fields">
+            <label><span id="side-name">Lead foot</span><select id="side"><option value="right">Right</option><option value="left">Left</option></select></label>
+            <label>Seconds<input id="seconds" type="number" step=".1" min="1" max="24" placeholder="Auto"></label>
+            <label class="stair-field">Steps<input type="number" min="1" max="8" value="3" id="step-count" required></label>
+            <label class="stair-field">Rise (%)<input type="number" id="rise" min="2" max="20" step=".5" value="7.5" required></label>
+            <label class="stair-field">Tread (%)<input type="number" id="depth" min="8" max="65" step=".5" placeholder="Auto"></label>
+            <label class="stair-field">Stride<select id="stride"><option value="auto">Auto</option><option value="together">Together</option><option value="alternate">Alternate</option></select></label>
+            <label class="door-field" hidden>Opening (°)<input type="number" id="angle" min="10" max="110" step="1" value="58" required></label>
+            <label class="door-field" hidden>Direction<select id="direction"><option value="pull">Pull</option><option value="push">Push</option></select></label>
+            <label class="door-field" hidden>Handle (%)<input type="number" min="15" max="95" step=".5" id="handle" placeholder="Auto"></label>
+            <label class="door-field" hidden>Reach (%)<input type="number" min="5" max="55" step=".5" id="reach" placeholder="Auto"></label>
+          </div>
+          <p class="muted" id="contact-note">Rise and tread depth use a percentage of model height. Auto fits the steps to the feet.</p>
+          <button type="submit" class="primary" id="preview-action"><i data-icon="play"></i>Preview motion</button>
+          <p class="muted" id="contact-result" role="status"></p>
+        </form>
+      </section>
+    </div>
+    <div id="edit-history">
+      <button id="undo" class="icon" title="Undo" aria-label="Undo"><i data-icon="undo"></i></button>
+      <button id="redo" class="icon" title="Redo" aria-label="Redo"><i data-icon="redo"></i></button>
+      <button id="reset-small" class="outline">Reset joint</button>
+      <button id="compare" class="outline" aria-pressed="false">Original</button>
+    </div>
+  </aside>
+  <dialog id="save-dialog">
+    <div class="dialog-head"><h2>Save a new clip</h2><button class="icon close" aria-label="Close save dialog"><i data-icon="close"></i></button></div>
+    <label>Clip name<input id="clip-name" maxlength="72" required></label>
+    <p class="note">The animated GLB will include the new clip and every original clip.</p>
+    <p role="alert" id="save-error" hidden></p>
+    <button id="save-confirm" class="primary">Save and replay</button>
+  </dialog>
+  <dialog id="discard">
+    <div class="dialog-head"><h2>Discard unsaved edits?</h2></div>
+    <p>These changes are only in the preview.</p>
+    <div class="dialog-actions"><button class="outline close">Keep editing</button><button class="primary" id="discard-yes">Discard edits</button></div>
+  </dialog>
+  <dialog id="sheet-guide">
+    <div class="dialog-head"><h2>Joint timeline</h2><button class="icon close" aria-label="Close timeline help"><i data-icon="close"></i></button></div>
+    <p>Scrub the ruler. Select a row to pick its joint in the viewer. Drag the divider to resize or tap the zoom level to see individual frames.</p>
+    <p><b class="source-swatch">Motion</b> Thin ticks mark source keys. Blue shows changes on this joint. Drag a point on the blue line to change when it happens. Other joints keep their timing.</p>
+    <p><b class="follow-swatch">Inherited</b> Dashes show movement carried by a parent. Edit the parent’s blue track to change that movement.</p>
+    <p><b class="edit-swatch">Your key</b> Drag a diamond to move a correction. The orange band shows how long it applies. Use <strong>Frame range</strong> to hold it for only part of the clip.</p>
+    <p><b class="time-swatch">Timing</b> Drag the double arrow beside a joint to shift its original motion. The first and last poses fill any gaps. Use <strong>Reset timing</strong> to restore it.</p>
+    <p>Focus a diamond or timing point and use ← or → to nudge it. Delete removes it. Undo and redo work across the timeline.</p>
+  </dialog>
+  <dialog id="draft">
+    <div class="dialog-head"><h2 id="draft-title">Create with Codex</h2><button class="icon close" aria-label="Close Codex draft"><i data-icon="close"></i></button></div>
+    <p id="draft-help"></p>
+    <textarea id="draft-content" rows="5" readonly aria-label="Codex request"></textarea>
+    <p class="muted">Send the draft in Codex. The result will appear here. Your usual Codex usage limits apply.</p>
+    <div class="dialog-actions"><button id="copy-draft" class="outline">Copy request</button><a id="open-draft" class="primary">Open Codex draft</a></div>
+    <button id="cancel-draft">Cancel request</button>
+  </dialog>
+  <dialog id="analysis">
+    <div class="dialog-head"><h2>Mesh &amp; motion analysis</h2><button class="icon close" aria-label="Close analysis"><i data-icon="close"></i></button></div>
+    <div id="analysis-content"></div>
+    <div id="analysis-fixes" hidden>
+      <label id="weight-option" class="check"><input type="checkbox" id="fix-weights" checked>Isolate feet and hands from other limbs</label>
+      <label id="floor-option" class="check"><input type="checkbox" id="fix-floor">Lift poses that dip below the floor</label>
+      <button class="primary" id="repair">Save repaired copy</button>
+      <p class="note">Original GLB and motion clips remain available.</p>
+    </div>
+  </dialog>
+  <button id="exit-inspect" hidden>Exit inspection</button>
+  <dialog id="downloads">
+    <div class="dialog-head"><h2>Download versions</h2><button class="icon close" aria-label="Close downloads"><i data-icon="close"></i></button></div>
+    <div id="download-list"></div>
+    <p class="muted" id="version-note">Estimated sizes depend on the textures and geometry. Built versions show their actual size.</p>
+  </dialog>
+  <dialog id="settings">
+    <div class="dialog-head"><h2>Settings</h2><button class="icon close" aria-label="Close settings"><i data-icon="close"></i></button></div>
+    <label for="select-engine">Image to 3D</label>
+    <select id="select-engine"></select>
+    <label class="check"><input type="checkbox" id="project" checked>Project details from the source image</label>
+    <div id="details"></div>
+    <div id="install" hidden>
+      <p>Ask Codex to set up Evani Mesh for your GPU. The default Q8 download is about 10 GB plus the runtime. Model weights have separate terms.</p>
+    </div>
+    <div class="key"><strong>Viewer controls</strong><p>Drag to orbit, scroll to zoom, right-drag to pan. Press F to fit and Esc to exit the expanded view.</p></div>
+    <p class="note">Images and models stay in your local Evani Mesh folder. Use Export to save a copy elsewhere.</p>
+    <button class="primary close">Done</button>
+  </dialog>
+  <dialog id="convert">
+    <div class="dialog-head"><h2>Convert to code</h2><button class="icon close" aria-label="Close converter"><i data-icon="close"></i></button></div>
+    <p>Fit this mesh to a standalone HTML file. The result is a procedural approximation you can open offline.</p>
+    <div class="row">
+      <label>Detail<select id="tier"><option value="low">Low · 100 kB</option><option value="standard" selected>Standard · 250 kB</option><option value="high">High · 500 kB</option></select></label>
+      <label>Variant seed<input id="variant" min="0" max="4294967295" type="number" value="0"></label>
+    </div>
+    <p class="note">Seed 0 shows the original shape. Other seeds vary the parts.</p>
+    <div id="preview-host"></div>
+    <div class="dialog-actions"><button class="primary" id="convert-go">Convert</button><a id="save-code" hidden>Download HTML</a></div>
+  </dialog>
+  <dialog id="templates" aria-labelledby="template-heading">
+    <div class="dialog-head">
+      <div>
+        <h2 id="template-heading">Animation templates</h2>
+        <p>Preview on <strong id="template-model"></strong><span id="template-count"></span></p>
+      </div>
+      <button id="keep-template" class="outline" aria-label="Save current clip" title="Save the selected clip as a reusable biped template"><i data-icon="plus"></i><span>Save current clip</span></button>
+      <button class="icon close" aria-label="Close templates"><i data-icon="close"></i></button>
+    </div>
+    <div id="template-tools">
+      <label id="template-search-field"><i data-icon="search"></i><input id="template-search" type="search" aria-label="Search templates" placeholder="Search templates" autocomplete="off"></label>
+      <select aria-label="Template category" id="template-category"><option value="">All categories</option></select>
+      <select aria-label="Template collection" id="template-source"><option value="">All collections</option></select>
+      <button id="favorites-only" class="icon" aria-label="Favorites only" aria-pressed="false" title="Favorites only"><i data-icon="star"></i></button>
+    </div>
+    <div id="template-options">
+      <span id="template-hint">Hover or tap to play</span>
+      <label class="check"><input type="checkbox" id="template-mirror">Mirror</label>
+      <label class="check" title="Keep the hips from travelling horizontally. Stairs and doors use their fitted path."><input type="checkbox" id="template-still">In place</label>
+      <label id="speed-label">Speed<select id="template-speed" aria-label="Template speed">
+        <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option>
+        <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+      </select></label>
+    </div>
+    <p role="status" id="template-notice" hidden></p>
+    <div id="template-list">
+      <div id="template-grid"></div>
+      <div id="template-empty" hidden><h3>No matching animations</h3><button class="outline" id="template-clear">Clear filters</button></div>
+    </div>
+    <div id="template-footer">
+      <span id="template-page" aria-live="polite"></span>
+      <span>Push adds a new editable clip.</span>
+      <button class="outline" id="template-prev" aria-label="Previous templates">Previous</button>
+      <button class="outline" id="template-next" aria-label="Next templates">Next</button>
+    </div>
+  </dialog>
+  <dialog id="capture-template">
+    <div class="dialog-head"><h2>Save as template</h2><button class="icon close" aria-label="Close save template"><i data-icon="close"></i></button></div>
+    <label>Template name<input id="template-name" required maxlength="72"></label>
+    <p class="note">Save the selected motion to My templates on this computer. You can apply it to another biped. Props and mesh data stay with the original character.</p>
+    <p id="template-save-error" role="alert" hidden></p>
+    <button id="template-confirm" class="primary">Save template</button>
+  </dialog>
+  <dialog id="motion">
+    <div class="dialog-head"><h2>Animation library</h2><button class="icon close" aria-label="Close library"><i data-icon="close"></i></button></div>
+    <div id="clip-list"></div>
+    <button class="primary" id="apply-motion">Update clips</button>
+  </dialog>
+  <dialog id="mix-studio" aria-labelledby="mix-title">
+    <div class="mix-top">
+      <strong><b class="evani-dot" aria-hidden="true"></b>Evani Mesh</strong>
+      <div class="build-modes" role="group" aria-label="Model type">
+        <button id="return-standard" aria-pressed="false">Standard</button>
+        <button id="mix-active" aria-pressed="true">Mix &amp; Match</button>
+      </div>
+      <div class="mix-toolbar">
+        <button class="icon" id="mix-undo" title="Undo" aria-label="Undo"><i data-icon="undo"></i></button>
+        <button class="icon" id="mix-redo" title="Redo" aria-label="Redo"><i data-icon="redo"></i></button>
+        <button class="theme-switch">Dark</button>
+        <button class="icon close" id="leave-mix" aria-label="Close Mix &amp; Match"><i data-icon="close"></i></button>
+      </div>
+    </div>
+    <div class="mix-app">
+      <section id="mix-inspector" aria-label="Choose parts and colors">
+        <div class="mix-source">
+          <label for="mix-source">Base model</label>
+          <button id="mix-import"><i data-icon="folder"></i>Import GLB</button>
+          <select id="mix-source"></select><input id="mix-import-file" type="file" accept=".glb" hidden>
+        </div>
+        <div id="mix-tabs" class="seg" role="group" aria-label="Customize">
+          <button id="choose-parts" aria-pressed="true">Parts</button>
+          <button id="choose-colors" aria-pressed="false">Colors</button>
+        </div>
+        <div id="mix-scroll">
+          <div id="mix-parts"></div>
+          <div id="mix-colors" hidden></div>
+          <div id="mix-author">
+            <button id="add-piece" class="outline"><i data-icon="plus"></i>Add part</button>
+            <button id="edit-groups" class="outline">Group meshes</button>
+          </div>
+          <div class="recipe-actions">
+            <button id="load-recipe"><i data-icon="folder"></i>Load recipes</button>
+            <input id="recipe-file" type="file" accept=".json,application/json" hidden>
+            <select id="recipe-choice" aria-label="Saved combinations" hidden></select>
+          </div>
+        </div>
+        <div id="mix-random">
+          <label class="check"><input type="checkbox" checked id="mix-vary">Vary colors</label>
+          <label>Seed<input type="number" id="mix-seed" min="0" max="2147483647" value="42"></label>
+          <button class="primary" id="shuffle-mix"><i data-icon="shuffle"></i>Shuffle</button>
+        </div>
+      </section>
+      <div id="mix-workspace">
+        <section id="mix-stage" aria-label="Mix and Match 3D preview">
+          <div id="mix-viewport"></div>
+          <div class="mix-caption">
+            <h2 id="mix-title">Streetwear</h2>
+            <span id="mix-count"></span><span id="mix-meta"></span>
+          </div>
+          <div id="mix-actions">
+            <button class="outline" id="mix-export"><i data-icon="download"></i>Download</button>
+            <button class="primary" id="save-mix">Save look</button>
+          </div>
+          <div id="mix-status" role="status" hidden></div>
+          <div id="mix-playback">
+            <button id="mix-play" class="icon" aria-label="Pause look"><i data-icon="pause"></i></button>
+            <select id="mix-clip" aria-label="Preview motion"></select>
+            <button id="mix-turn" class="icon" aria-label="Turntable" title="Turntable" aria-pressed="false"><i data-icon="rotate"></i></button>
+            <button id="mix-fit" class="icon" aria-label="Fit look" title="Fit model"><i data-icon="fit"></i></button>
+          </div>
+        </section>
+        <section id="lineup" aria-label="More combinations">
+          <div class="lineup-title"><h3>Try a look</h3><button id="new-lineup"><i data-icon="rotate"></i>New set</button></div>
+          <div id="mix-looks"></div>
+          <button id="batch-mix" class="outline">Make a batch<i data-icon="next"></i></button>
+        </section>
+      </div>
+    </div>
+    <div id="look-stage" aria-hidden="true"></div>
+  </dialog>
+  <dialog id="mix-save">
+    <div class="dialog-head"><h2 id="mix-save-title">Save look</h2><button class="icon close" aria-label="Close options"><i data-icon="close"></i></button></div>
+    <label>Model name<input type="text" id="mix-name" maxlength="72" required></label>
+    <label id="mix-file-label">File<select id="mix-file">
+      <option value="glb">Character or model · GLB</option>
+      <option value="kit">Editable kit · GLB</option>
+      <option value="recipes">Selection · JSON</option>
+      <option value="variations">Batch · ZIP</option>
+    </select></label>
+    <label id="mix-amount-label">Unique looks<input type="number" id="mix-amount" min="2" max="125" value="50"></label>
+    <p id="mix-desc"></p>
+    <div class="mix-save-actions"><button id="mix-confirm" class="primary">Save and open</button></div>
+    <p id="mix-save-state" role="status" hidden></p>
+    <a class="outline" id="mix-result" download hidden>Download</a>
+  </dialog>
+  <dialog id="mix-groups">
+    <div class="dialog-head"><h2>Group meshes</h2><button class="icon close" aria-label="Close group editor"><i data-icon="close"></i></button></div>
+    <p class="note">Give alternatives the same group, such as “Wheels”. Pieces with the same option appear together. Leave the group empty to keep a mesh in every look.</p>
+    <div id="mix-assign"></div>
+    <p id="assign-error" role="alert" hidden></p>
+    <button id="apply-groups" class="primary">Apply groups</button>
+  </dialog>
+  <dialog id="mix-piece">
+    <div class="dialog-head"><h2>Add a part</h2><button class="icon close" aria-label="Cancel adding a part"><i data-icon="close"></i></button></div>
+    <form id="piece-form">
+      <div id="piece-sample" hidden><canvas width="360" height="360"></canvas></div>
+      <div class="piece-source"><label for="piece-source">Part from History</label><button type="button" id="part-import"><i data-icon="folder"></i>Import GLB</button></div>
+      <select id="piece-source" required></select>
+      <input id="part-file" type="file" hidden accept=".glb">
+      <div class="row">
+        <label>Group<input type="text" id="piece-slot" list="piece-groups" maxlength="64" required></label>
+        <datalist id="piece-groups"></datalist>
+        <label>Option name<input type="text" id="piece-name" maxlength="64" required></label>
+      </div>
+      <label>Placement<select id="piece-fit">
+        <option value="anchor">Attach to a point</option>
+        <option value="surface">Fit to a skinned part</option>
+        <option value="authored">Use original alignment</option>
+      </select></label>
+      <label id="piece-joint-label">Joint<select id="piece-joint"></select></label>
+      <label id="piece-reference-label" hidden>Copy the fit from<select id="piece-reference"></select></label>
+      <div id="piece-sizing" class="row">
+        <label id="piece-size-label">Size (% of model)<input id="piece-size" min=".1" max="1000" type="number" value="18" step="any"></label>
+        <label>Scale (%)<input type="number" id="piece-scale" min=".1" max="10000" value="100" step="any"></label>
+      </div>
+      <div id="piece-coordinates"></div>
+      <p class="note" id="fit-note"></p>
+      <p role="alert" id="piece-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="test-piece" class="outline">Preview fit</button>
+        <button type="submit" class="primary">Add to kit</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="notice" role="status" hidden></div>
+</body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "evani-mesh",
+  "version": "1.3.0",
+  "description": "Generate 3D models, swap parts, export unique variations and adjust rigs before or after animation in Codex Browser.",
+  "author": { "name": "Chris Pearson (snoaper)" },
+  "license": "MIT",
+  "keywords": ["3d", "mesh", "glb", "trellis", "blender", "rigging", "local"],
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/evani-mesh/SKILL.md",
+      "interface": {
+        "displayName": "Evani Mesh",
+        "shortDescription": "Swap 3D parts, build characters and edit motion",
+        "longDescription": "Create from an image or text. Mix & Match generates distinct outfits and reusable part kits. Adjust a rig before or after animation, preview biped templates, edit joint timing, and export animated models and scenes. Requires uv. Blender and generation weights are optional.",
+        "developerName": "Chris Pearson",
+        "category": "Design",
+        "capabilities": ["Read", "Write"],
+        "brandColor": "#2F6BFF",
+        "composerIcon": "./assets/cube.svg",
+        "logo": "./assets/cube.svg",
+        "screenshots": ["./assets/mix.png", "./assets/workspace.png", "./assets/rig.png", "./assets/templates.png", "./assets/motion.png"],
+        "defaultPrompt": [
+          "Open Evani Mesh in Codex Browser.",
+          "Use Mix & Match to make 50 animated outfit variations and export a ZIP.",
+          "Analyze my character, fix cross-limb weights and animate a wave."
+        ]
+      }
+    }
+  }
+}

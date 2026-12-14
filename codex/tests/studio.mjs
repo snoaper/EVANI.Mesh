@@ -1,0 +1,148 @@
+// Exercise a disposable running workspace containing a rigged biped. New clips are deliberately retained there.
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {chromium} from 'playwright-core'
+
+const target=new URL(process.argv[2])
+assert.equal(target.hostname,'127.0.0.1')
+const out=process.env.MESH_SCREENSHOTS
+if(out) await fs.mkdir(out,{recursive:true})
+const browser=await chromium.launch({channel:process.env.MESH_BROWSER||'chrome',headless:true,args:['--enable-unsafe-swiftshader']})
+const page=await browser.newPage({viewport:{width:1591,height:988},deviceScaleFactor:1})
+page.setDefaultTimeout(45000)
+const button=name=>page.getByRole('button',{name,exact:true})
+const byId=id=>page.locator('#'+id)
+const tick=async()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+const snap=async name=>{await tick();if(out)await page.screenshot({path:path.join(out,name+'.png')})}
+const errors=[]
+page.on('pageerror',err=>{errors.push(err.message);console.error(err)})
+page.on('console',e=>{if(e.type()==='error')errors.push(e.text().slice(-300))})
+const scrub=async f=>{
+  await byId('scrub').evaluate((input,t)=>{input.value=t;input.dispatchEvent(new Event('input',{bubbles:true}))},String(f))
+  await tick()
+}
+async function dragElbow(dx,dy){
+  const elbow=button('Adjust Right elbow')
+  const box=await elbow.boundingBox()
+  assert.ok(box)
+  const x=box.x+box.width/2,y=box.y+box.height/2
+  await page.mouse.move(x,y);await page.mouse.down()
+  await page.mouse.move(x+dx,y+dy,{steps:10})
+  await page.mouse.up();await tick()
+}
+try {
+  await page.goto(target.toString(),{waitUntil:'domcontentloaded'})
+  await byId('playback').waitFor()
+  await byId('clips').selectOption({label:'Wave'})
+  await button('Edit motion').click()
+  await byId('joint').waitFor()
+  assert.match(await byId('editor-size').innerText(),/\d+[.\d]* (MB|kB)/)
+  await scrub(30)
+  await snap('Motion')
+  await dragElbow(-26,12)
+  assert.ok((await byId('editor-size').innerText()).includes('≈'))
+  assert.ok(await button('Save clip').isEnabled())
+  await button('Undo').click()
+  assert.ok(await button('Save clip').isDisabled())
+  await button('Redo').click()
+  await button('Original').click()
+  assert.equal(await button('Original').getAttribute('aria-pressed'),'true')
+  await button('Original').click()
+  await byId('review').selectOption('weights')
+  await snap('Weights')
+  await byId('review').selectOption('stretch')
+  await snap('Stretch')
+  await byId('review').selectOption('normal')
+  await button('Undo').click()
+  await button('Rotate').click()
+  await byId('rx').press('ArrowRight')
+  assert.ok(await button('Save clip').isEnabled())
+  await button('Undo').click()
+  await button('Move').click()
+  for (const width of [592,390]) {
+    await page.setViewportSize({width,height:width===592?894:844})
+    await tick()
+    await snap('Editor-'+width)
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+  }
+  await page.setViewportSize({width:1400,height:900})
+  await button('Cancel').click()
+  await button('Download versions').click()
+  await byId('download-list').getByText('Compact GLB',{exact:true}).waitFor()
+  await snap('Sizes')
+  await button('Close downloads').click()
+  await button('Text').click()
+  await byId('object-prompt').fill('A mint fox planter')
+  await button('Create with Codex').click()
+  await byId('open-draft').waitFor({state:'visible'})
+  const draft=await byId('open-draft').getAttribute('href')
+  assert.ok(draft.startsWith('codex://new?prompt='))
+  assert.match(new URL(draft).searchParams.get('prompt'),/plugin:\/\/evani-mesh@evani/)
+  await snap('Text')
+  await button('Cancel request').click()
+  await byId('draft').waitFor({state:'hidden'})
+  const input=await fs.readFile(fileURLToPath(new URL('../plugins/evani-mesh/assets/scout.png',import.meta.url)))
+  // Feed a browser ClipboardEvent. Never read or replace the OS clipboard.
+  await page.evaluate(b64=>{
+    const f=new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],'Pasted Scout.png',{type:'image/png'})
+    const transfer=new DataTransfer()
+    transfer.items.add(f)
+    window.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer}))
+  },input.toString('base64'))
+  await byId('image').waitFor()
+  assert.equal(await byId('file-name').innerText(),'Pasted Scout.png')
+  await snap('Pasted')
+  await button('Clear images').click()
+  await button('Analyze').click()
+  await button('View from underneath').waitFor({timeout:90000})
+  await snap('Analysis')
+  await button('Close analysis').click()
+  for(const kind of ['stairs','door','car_door']){
+    await button('Edit motion').click()
+    await button('Interact').click()
+    await byId('action-kind').selectOption(kind)
+    await button('Preview motion').click()
+    await page.waitForFunction(()=>document.querySelector('#contact-result').textContent.length>0 && !document.querySelector('#preview-action').disabled)
+    const result=await byId('contact-result').innerText()
+    console.log(kind,result)
+    assert.ok(await button('Save clip').isEnabled(),result)
+    await button('Pause preview').click()
+    const max=Number(await byId('scrub').getAttribute('max'))
+    for(const f of [.06,.43,.72,.95]){
+      await scrub(Math.round(max*f))
+      await snap(kind+'-'+Math.round(f*100))
+    }
+    await button('Save clip').click()
+    const name=await byId('clip-name').inputValue()
+    await button('Save and replay').click()
+    await byId('save-dialog').waitFor({state:'hidden'})
+    await byId('clips').getByText(name,{exact:true}).waitFor({state:'attached'})
+    await byId('playback').waitFor()
+    assert.equal(await byId('clips').inputValue(),name)
+    await button('Download versions').click()
+    await byId('download-list').getByText(name+' · scene GLB',{exact:true}).waitFor()
+    await button('Close downloads').click()
+  }
+  await byId('clips').selectOption({label:'Wave'})
+  await button('Pause').click()
+  await byId('time').evaluate(e=>{e.value=.49;e.dispatchEvent(new Event('input',{bubbles:true}))})
+  await snap('Workspace')
+  await button('Download versions').click()
+  const compact=byId('download-list').getByRole('button',{name:/Compact GLB/})
+  await compact.click()
+  await byId('download-list').getByRole('link',{name:/Compact GLB/}).waitFor({timeout:180000})
+  await snap('Built-versions')
+  await button('Close downloads').click()
+  assert.deepEqual(errors,[])
+  console.log('Motion editor, mesh review, paste, Codex drafts, versions and all interaction scenes passed.')
+} catch(error) {
+  console.error(error,errors)
+  await snap('Failure')
+  console.error((await page.locator('body').innerText()).slice(-900))
+  process.exitCode=1
+} finally {
+  await page.close()
+  await browser.close()
+}

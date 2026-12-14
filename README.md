@@ -1,4 +1,23 @@
-# E.Mesh
+# Evani.Mesh
+
+## Install in Codex
+
+Use the [Codex plugin](codex/README.md) to create and animate 3D models in Codex Browser. It includes a local viewer, joint and timeline editing, a [biped animation library](codex/docs/templates.md) and [Mix & Match](codex/docs/mix-and-match.md) for interchangeable parts. The original Evani.App tab remains available below.
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and a recent [Codex CLI](https://developers.openai.com/codex/cli/). Then run both commands from a terminal.
+
+```sh
+codex plugin marketplace add snoaper/EVANI.Mesh
+codex plugin add evani-mesh@evani
+```
+
+In a new Codex chat, ask **“Open Evani Mesh in Codex Browser.”** To try outfit variations, ask **“Open Evani Mesh Mix & Match. Make 50 Everyday outfits, keep the original fabric colors and export a ZIP.”**
+
+The sample kits, editing and animation templates work without a generation model. For local image-to-3D, follow the [hardware setup guide](codex/docs/hardware.md). Optional engines and model downloads have [separate terms](codex/plugins/evani-mesh/THIRD-PARTY-NOTICES.md). You can also get the standalone plugin ZIP from [Releases](https://github.com/snoaper/EVANI.Mesh/releases).
+
+![Evani Mesh in Codex Browser with five Mix and Match previews](codex/plugins/evani-mesh/assets/mix.png)
+
+## E.Mesh for Evani.App
 
 A self-hosted picture-to-3D generator that runs on this PC's own graphics card. A picture goes in. A textured 3D model
 with PBR materials comes out, shows in a 3D viewer you can orbit, and downloads as **GLB**, **OBJ** (zipped with its

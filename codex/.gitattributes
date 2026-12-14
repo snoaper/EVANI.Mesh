@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.glb binary
+*.npz binary
+*.png binary
+*.webp binary
+*.jpg binary
+*.woff2 binary
+plugins/evani-mesh/web/dist/evani.js -diff linguist-generated=true
+plugins/evani-mesh/backend/emesh/codegen/page.min.js -diff linguist-generated=true

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Evani Mesh"
+  short_description: "Turn images into 3D models and work with GLBs"
+  default_prompt: "Use $evani-mesh to open the 3D workspace in Codex Browser."
