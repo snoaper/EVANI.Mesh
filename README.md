@@ -429,3 +429,9 @@ tests/                quick tests, GPU and Blender tests, tab harness
 ```
 
 Not in git: `.venv/`, `models/`, `vendor/`, `outputs/`, `inbox/` pictures and `emesh.local.json`.
+
+## Project governance
+
+[Chris Pearson (@snoaper)](https://github.com/snoaper) is the sole maintainer of this official repository. He sets the project's direction, decides which contributions to merge, appoints maintainers and publishes official releases.
+
+Community contributions are welcome. You can fork this project, maintain your own version and share it under the [MIT License](LICENSE). Independent forks are unofficial unless Chris explicitly endorses them.
